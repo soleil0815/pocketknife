@@ -175,7 +175,7 @@ jobs:
           git worktree add -q "$RUNNER_TEMP/vorher" HEAD
           printf '%s\n' "$NEW" > docker/guacd.txt
           NV=$(python3 tools/security-release.py --guacd "$RUNNER_TEMP/vorher")
-          git add -A docker/guacd.txt VERSION CHANGELOG.md app/news.json README.md README.en.md
+          git add -A docker/guacd.txt VERSION CHANGELOG.md app/news.json README.md README.de.md
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -qm "pocketknife $NV: security update (guacd)"
           # Normal push (never forced): if main changed in the meantime, GitHub refuses it and nothing is published
