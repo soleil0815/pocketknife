@@ -113,8 +113,9 @@ def main(old_dir, guacd=False):
     with open(nf, "w", encoding="utf-8") as fh:
         json.dump(d, fh, indent=1, ensure_ascii=False)
         fh.write("\n")
-    for rel, pat in (("README.md", r"(Aktuelle Version: \*\*pocketknife-)[^*]+(\*\*)"),
-                     ("README.en.md", r"(Current version: \*\*pocketknife-)[^*]+(\*\*)")):
+    # README.md is the English page (main language on GitHub), README.de.md the German one
+    for rel, pat in (("README.de.md", r"(Aktuelle Version: \*\*pocketknife-)[^*]+(\*\*)"),
+                     ("README.md", r"(Current version: \*\*pocketknife-)[^*]+(\*\*)")):
         p = os.path.join(ROOT, rel)
         if os.path.exists(p):
             t = open(p, encoding="utf-8").read()

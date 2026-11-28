@@ -4297,7 +4297,8 @@ def _():
         _sh.copy(tool, os.path.join(d, side, "tools"))
         open(os.path.join(d, side, "VERSION"), "w").write("2.29.2\n")
         open(os.path.join(d, side, "CHANGELOG.md"), "w").write("# Änderungen\n\n## pocketknife-2.29.2 (24.10.2026)\n- x\n")
-        open(os.path.join(d, side, "README.md"), "w").write("Aktuelle Version: **pocketknife-2.29.2** – siehe\n")
+        open(os.path.join(d, side, "README.de.md"), "w").write("Aktuelle Version: **pocketknife-2.29.2** – siehe\n")
+        open(os.path.join(d, side, "README.md"), "w").write("Current version: **pocketknife-2.29.2** – see\n")  # README.md = English main page
         json.dump({"versions": [{"version": "2.29.2", "date": "2026-10-24", "items": []}]}, open(os.path.join(d, side, "app", "news.json"), "w"))
         open(os.path.join(d, side, "docker", "apt-runtime.txt"), "w").write("# x\nlibssl3t64=" + ("3.5.1-1" if side == "alt" else "3.5.1-2") + "\n")
         open(os.path.join(d, side, "requirements.lock"), "w").write("# x\nfastapi==0.155.0\n")
@@ -4306,7 +4307,7 @@ def _():
                 capture_output=True, text=True, timeout=60)
     assert r.returncode == 0 and r.stdout.strip() == "2.29.2-s1", r.stdout + r.stderr
     rd = lambda *p: open(os.path.join(d, "neu", *p), encoding="utf-8").read()  # noqa: E731
-    assert rd("VERSION").strip() == "2.29.2-s1" and "pocketknife-2.29.2-s1**" in rd("README.md")
+    assert rd("VERSION").strip() == "2.29.2-s1" and "pocketknife-2.29.2-s1**" in rd("README.md") and "pocketknife-2.29.2-s1**" in rd("README.de.md")
     ch = rd("CHANGELOG.md")
     assert ch.index("## pocketknife-2.29.2-s1 (") < ch.index("## pocketknife-2.29.2 ") and "libssl3t64` 3.5.1-1 → 3.5.1-2" in ch and "base image" in ch and ch.startswith("# Änderungen\n\n## pocketknife-2.29.2-s1"), ch
     nv = json.loads(rd("app", "news.json"))["versions"][0]
@@ -5978,7 +5979,7 @@ exit 0
     _sh.copy(f, os.path.join(inst, "update.sh.neu")); w(os.path.join(inst, "update.sh"), "#!/bin/sh\n# POCKET KNIFE – update (since 2.24.1: alt)\n")
     r = _sp.run(["sh", "update.sh.neu", "-y"], cwd=inst, env=env, capture_output=True, text=True, timeout=120)
     assert r.returncode == 0 and rd("update.sh") == open(f, encoding="utf-8").read(), r.stdout[-400:]
-    for doc in ("README.md", "README.en.md", os.path.join("app", "static", "help", "de.md"), os.path.join("app", "static", "help", "en.md")):
+    for doc in ("README.md", "README.de.md", os.path.join("app", "static", "help", "de.md"), os.path.join("app", "static", "help", "en.md")):
         t_ = open(os.path.join(root, doc), encoding="utf-8").read()
         assert "> update.sh.neu && mv" not in t_ and "&& sh update.sh.neu'" in t_ and "sudo sh -c 'docker pull" in t_, ("switch in one command as root", doc)
     os.remove(os.path.join(inst, "update.sh.neu"))
@@ -7065,7 +7066,7 @@ def _():
         assert "{#license}" in rd("app", "static", "help", f) and "github.com/soleil0815/pocketknife" in rd("app", "static", "help", f)
     js = rd("app", "static", "app.js")
     assert "'#/help?s=license'" in js and "'AGPL-3.0'" in js, "license notice in the UI"
-    for f in ("README.md", "README.en.md"):
+    for f in ("README.md", "README.de.md"):
         if os.path.exists(os.path.join(root, f)):
             assert "AGPL-3.0-only" in rd(f) and "(LICENSE)" in rd(f)
 

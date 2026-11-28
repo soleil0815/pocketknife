@@ -168,7 +168,7 @@ jobs:
           VER=$(python3 tools/security-release.py "$RUNNER_TEMP/vorher")
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           git add -A Dockerfile requirements.lock requirements.caps build-requirements.txt docker/apt-build.txt docker/apt-runtime.txt \
-            docker/guacd.txt VERSION CHANGELOG.md app/news.json README.md README.en.md
+            docker/guacd.txt VERSION CHANGELOG.md app/news.json README.md README.de.md
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -qm "pocketknife $VER: security update (base image and packages)"
           # Normal push (never forced): if main changed in the meantime, GitHub refuses it and nothing is published

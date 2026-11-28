@@ -13,9 +13,9 @@ name: Test
 on:
   push:
     branches: [main]
-    paths-ignore: ["README.md", "README.en.md", "docs/**"]
+    paths-ignore: ["README.md", "README.de.md", "docs/**"]
   pull_request:
-    paths-ignore: ["README.md", "README.en.md", "docs/**"]
+    paths-ignore: ["README.md", "README.de.md", "docs/**"]
   workflow_dispatch:
 
 concurrency:
