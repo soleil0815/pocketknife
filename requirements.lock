@@ -1,14 +1,14 @@
-# Exact versions of all Python packages (incl. dependencies) – created with tools/pin-versions.sh on 2026-11-10
-# Base: python:3.12.16-slim-trixie@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
-annotated-doc==0.0.5
+# Exact versions of all Python packages (incl. dependencies) – created with tools/pin-versions.sh on 2026-11-29
+# Base: python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+annotated-doc==0.0.7
 annotated-types==0.8.0
 anyio==4.16.0
-certifi==2026.10.23
+certifi==2026.11.20
 cffi==2.1.1
-charset-normalizer==3.5.2
+charset-normalizer==3.5.3
 click==8.5.1
 cryptography==50.0.2
-decorator==5.3.1
+decorator==5.3.2
 fastapi==0.155.0
 gssapi==1.12.0
 h11==0.16.0
@@ -18,11 +18,11 @@ ldap3==2.9.1
 opentelemetry-api==1.45.2
 pyasn1==0.6.5
 pycparser==3.12
-pydantic==2.14.3
-pydantic_core==2.50.4
+pydantic==2.14.4
+pydantic_core==2.50.5
 pypsrp==0.9.1
 pyspnego==0.12.4
-PyYAML==6.0.3
+PyYAML==6.0.4
 requests==2.34.2
 smbprotocol==1.17.0
 starlette==1.10.0

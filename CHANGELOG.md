@@ -2,6 +2,10 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.62.2-s1 (29.11.2026)
+- **Security update (patch day)** (built automatically): base image, Debian and Python packages brought up to date, rebuilt without cache, self-test and vulnerability scan (Trivy) passed. The program itself is unchanged (program state 2.62.2)
+- Changed (8): `base image` previous state → new state (security updates from Debian/Python), `annotated-doc` 0.0.5 → 0.0.7, `certifi` 2026.10.23 → 2026.11.20, `charset-normalizer` 3.5.2 → 3.5.3, `decorator` 5.3.1 → 5.3.2, `pydantic` 2.14.3 → 2.14.4, `pydantic_core` 2.50.4 → 2.50.5, `pyyaml` 6.0.3 → 6.0.4
+
 ## pocketknife-2.62.2 (27.11.2026)
 - **guacd updates itself (new workflow `guacd update`, daily):** the Guacamole project rebuilds guacd now and then under the same version number (e.g. 1.6.0 with updated system packages) - so far POCKET KNIFE only took that over on patch day. Now a daily run checks for a new build of the same series or a patch version (`tools/guacd-check.sh`: Docker Hub, digest, amd64 and arm64 required), starts it on amd64 and arm64 and tests a connection (RDP and VNC answer, `tools/guacd-smoke.py`), and scans it with Trivy: it must not bring a finding the current guacd does not have. Only then a security update `<version>-s<n>` is saved on main (normal push) and published through the release workflow - container managers (Dockhand, Watchtower …) pick it up as usual. A new series (e.g. 1.7) still comes on patch day with the full test; while the version on main is not published, the run waits; if a check fails, nothing is published (mail from GitHub)
 - `tools/trivy-scan.sh`: `PK_TRIVY_LIST` writes the findings as a list (for the comparison); `tools/security-release.py --guacd`: version, CHANGELOG and news for a guacd-only update, guacd changes are now also listed on patch day
