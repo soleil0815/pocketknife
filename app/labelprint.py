@@ -269,20 +269,23 @@ def send_net(host: str, port: int, data: bytes):
         raise PrintError(f"Drucker {host}:{port} nicht erreichbar: {e.strerror or e}")
 
 
+# 2.62.3: no "exit" - the script runs inside the wrapper of remote.run_as_system, which writes the result (pk_exit.txt)
+# after it; "exit" ended the whole task before that and a successful print was reported as "Aufgabe wurde ohne
+# Ergebnis beendet". The code goes into $global:PKExit, early ends with "return".
 USB_PS = r"""$ErrorActionPreference = 'Continue'
 $pkN = __NAME__
 $pkF = Join-Path $PKDir 'pk_label.bin'
 $pkP = @(Get-CimInstance Win32_Printer | Where-Object { $_.Name -eq $pkN })
-if ($pkP.Count -eq 0) { 'PKLBL:missing'; exit 3 }
+if ($pkP.Count -eq 0) { 'PKLBL:missing'; $global:PKExit = 3; return }
 $pkP = $pkP[0]
-if ($pkP.WorkOffline) { 'PKLBL:offline'; exit 4 }
+if ($pkP.WorkOffline) { 'PKLBL:offline'; $global:PKExit = 4; return }
 $pkShare = '' + $pkP.ShareName
 $pkTemp = $false
 if (-not $pkP.Shared -or -not $pkShare) {
   # shared only for this print - removed again below
   $pkShare = __SHARE__
   Set-CimInstance -InputObject $pkP -Property @{ Shared = $true; ShareName = $pkShare } -ErrorAction SilentlyContinue -ErrorVariable pkShErr
-  if ($pkShErr.Count) { 'PKLBL:share:' + $pkShErr[0]; exit 5 }
+  if ($pkShErr.Count) { 'PKLBL:share:' + $pkShErr[0]; $global:PKExit = 5; return }
   $pkTemp = $true
 }
 $pkBefore = @(Get-CimInstance Win32_PrintJob | Where-Object { ('' + $_.Name).StartsWith($pkN + ', ') } | ForEach-Object { $_.JobId })
@@ -307,7 +310,7 @@ if ($pkTemp) {
 }
 'PKLBL:state:' + $pkState
 'PKLBL:copy:' + (($pkOut | ForEach-Object { '' + $_ }) -join ' ')
-if ($pkState -eq 'done') { exit 0 } else { exit 6 }
+if ($pkState -ne 'done') { $global:PKExit = 6 }
 """
 
 

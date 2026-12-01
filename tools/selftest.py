@@ -12612,6 +12612,43 @@ def _():
     assert "Security update (guacd)" in src and 'guacd="--guacd" in sys.argv[1:]' in src
 
 
+@test("2.62.3 Label printers: the USB print script ends without \"exit\" - the wrapper writes the result, a successful print is no longer reported as \"Aufgabe wurde ohne Ergebnis beendet\"; the label printer table stays inside the settings card")
+def _():
+    import re
+    import subprocess as _sp
+    from app import labelprint, remote
+    body = labelprint.usb_script("Brother QL-800", "PK-Etiketten-abc")
+    assert not re.search(r"(?m)\bexit\b", body), "no exit inside the wrapper"
+    assert "$global:PKExit = 3; return" in body and "if ($pkState -ne 'done') { $global:PKExit = 6 }" in body
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    css = open(os.path.join(root, "app", "static", "app.css"), encoding="utf-8").read()
+    js = open(os.path.join(root, "app", "static", "app.js"), encoding="utf-8").read()
+    assert ".lp-box { min-width: 0; max-width: 100%; overflow-x: auto; }" in css and "h('div.full.lp-box')" in js and "h('table.tbl.lp-table'" in js
+    pw = os.environ.get("PK_PWSH")
+    if not (pw and os.path.exists(pw)):
+        return
+    # the real wrapper with the real script; Windows parts replaced by stand-ins (printer found, copy works, queue empty)
+    d = tempfile.mkdtemp(prefix="pk-lblwrap-", dir=TMP)
+    stubs = ("function Get-CimInstance { param($ClassName) if ($ClassName -eq 'Win32_Printer') { [pscustomobject]@{ Name = $script:pkTN; WorkOffline = $script:pkOff; Shared = $true; ShareName = 'X' } } }\n"
+             "function Set-CimInstance { }\nfunction Start-Sleep { }\n"
+             "function cmd.exe { $global:LASTEXITCODE = 0; '        1 Datei(en) kopiert.' }\n")
+    for name, off, want_code, want in (("Brother QL-800", "$false", "0", "PKLBL:state:done"), ("Brother QL-800", "$true", "4", "PKLBL:offline"),
+                                       ("anderer Drucker", "$false", "3", "PKLBL:missing")):
+        for f in ("pk_exit.txt", "pk_output.log"):
+            if os.path.exists(os.path.join(d, f)):
+                os.remove(os.path.join(d, f))
+        script = remote.WRAPPER.replace("__DIR__", d.replace("'", "''")).replace(
+            "__BODY__", f"$script:pkTN = '{name}'; $script:pkOff = {off}\n" + stubs + body)
+        f = os.path.join(d, "run.ps1")
+        open(f, "w", encoding="utf-8").write(script)
+        _sp.run([pw, "-NoProfile", "-NonInteractive", "-File", f], capture_output=True, text=True, timeout=120)
+        assert os.path.exists(os.path.join(d, "pk_exit.txt")), "the wrapper wrote its result"
+        code = open(os.path.join(d, "pk_exit.txt"), encoding="ascii").read().strip()
+        log = open(os.path.join(d, "pk_output.log"), encoding="utf-8-sig").read()
+        assert code == want_code and want in log, (name, code, log[-500:])
+        assert (labelprint.parse_usb(int(code), log) == "") == (want_code == "0")
+
+
 
 def main():
     ok = 0

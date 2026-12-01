@@ -2,6 +2,11 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.62.3 (01.12.2026)
+- **Fixed - label printer on a computer (USB): a successful print was reported as an error** ("Aufgabe wurde ohne Ergebnis beendet (PK_STATE:Ready:0)"). The print script ended itself with `exit` inside POCKET KNIFE's task wrapper, so the wrapper could not write its result; the label came out, the message was wrong. Now the script hands its result to the wrapper (no `exit`). The old message disappears with the next print
+- **Settings → Inventar → Etiketten:** the label printer table stays inside the card - long names and the connection wrap, on narrow screens the buttons go below each other (before the row with "Testetikett", "Bearbeiten", "Löschen" stuck out on the right)
+- **Self-test:** runs the real task wrapper with the real print script in PowerShell (printed, offline, printer missing) and checks that the result arrives; table layout
+
 ## pocketknife-2.62.2-s1 (29.11.2026)
 - **Security update (patch day)** (built automatically): base image, Debian and Python packages brought up to date, rebuilt without cache, self-test and vulnerability scan (Trivy) passed. The program itself is unchanged (program state 2.62.2)
 - Changed (8): `base image` previous state → new state (security updates from Debian/Python), `annotated-doc` 0.0.5 → 0.0.7, `certifi` 2026.10.23 → 2026.11.20, `charset-normalizer` 3.5.2 → 3.5.3, `decorator` 5.3.1 → 5.3.2, `pydantic` 2.14.3 → 2.14.4, `pydantic_core` 2.50.4 → 2.50.5, `pyyaml` 6.0.3 → 6.0.4
