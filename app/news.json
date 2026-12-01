@@ -2,6 +2,18 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.62.3",
+   "date": "2026-12-01",
+   "items": [
+    {
+     "kind": "fixed",
+     "audience": "admin",
+     "de": "Etikettendrucker am Computer (USB): Ein erfolgreicher Druck wurde fälschlich als Fehler gemeldet („Aufgabe wurde ohne Ergebnis beendet“). Die Tabelle der Etikettendrucker in den Einstellungen ragt nicht mehr über den Rand.",
+     "en": "Label printer on a computer (USB): a successful print was wrongly reported as an error (\"Aufgabe wurde ohne Ergebnis beendet\"). The label printer table in the settings no longer sticks out over the edge."
+    }
+   ]
+  },
+  {
    "version": "2.62.2-s1",
    "date": "2026-11-29",
    "items": [

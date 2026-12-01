@@ -840,3 +840,11 @@ button.primary:hover:not(:disabled), .topnav .nav-new:hover:not(:disabled) { bac
 /* keyboard: menu items and focus inside dialogs are visible */
 .cmenu-item:focus { outline: none; }
 .cmenu-item:focus-visible:not(.disabled), .cmenu-item.kbd:not(.disabled) { background: var(--sel); outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* 2.62.3: label printers in the settings card - the table stays inside the card: long names wrap, the buttons go
+   below each other when there is no room (before the row stuck out on the right) */
+.lp-box { min-width: 0; max-width: 100%; overflow-x: auto; }
+.lp-table { width: 100%; table-layout: auto; }
+.lp-table td { white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
+.lp-table td.actions { width: 1%; white-space: nowrap; }
+@media (max-width: 900px) { .lp-table td.actions { white-space: normal; } .lp-table td.actions > * { margin: 0 4px 4px 0; } }

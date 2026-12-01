@@ -2327,7 +2327,7 @@ async function labelPrinters(box) {
       try { await DEL(`/api/label-printers/${p.id}`); labelPrinters(box); } catch (e) { toast(tr(e.message), 'err'); }
     }, { cls: 'ghost' }))));
   box.replaceChildren(
-    rows.length ? h('table.tbl', h('thead', h('tr', h('th', 'Name'), h('th', 'Typ'), h('th', 'Anschluss'), h('th', ''))), h('tbody', rows))
+    rows.length ? h('table.tbl.lp-table', h('thead', h('tr', h('th', 'Name'), h('th', 'Typ'), h('th', 'Anschluss'), h('th', ''))), h('tbody', rows))
       : h('div.empty', tr('Noch kein Etikettendrucker – mit „Etikettendrucker hinzufügen“ anlegen. Ohne Etikettendrucker öffnet der Etikettendialog ein PDF für den Druckdialog.')),
     h('div.row', btn('Etikettendrucker hinzufügen', () => labelPrinterDlg(d, null, () => labelPrinters(box)), { icon: 'plus' })));
 }
@@ -6774,7 +6774,7 @@ async function viewSettings() {
   sizeSel.onchange = () => { if (sizeSel.value !== 'custom') inputs.label_size.value = sizeSel.value; else if (sizeKeys.includes(inputs.label_size.value)) inputs.label_size.value = ''; showCustom(); checkSize(); };
   inputs.label_size.oninput = () => checkSize();
   showCustom(); checkSize();
-  const lpBox = h('div.full');
+  const lpBox = h('div.full.lp-box');  // 2.62.3: own box - the table stays inside the card
   const labelCard = h('div.card', h('div.card-h', h('h2', 'Etiketten')), h('div.card-b', h('div.form',
     field('Etikettengröße', h('div.row', sizeSel, inputs.label_size),
       'Gilt für alle Etiketten – PDF und Etikettendrucker. Empfohlen: 62 × 29 mm mit einem Brother QL (z. B. QL-800) und Etiketten DK-11209. Im Druckertreiber dieselbe Größe als Standard einstellen.'),
