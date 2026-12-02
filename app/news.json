@@ -2,6 +2,24 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.63.0",
+   "date": "2026-12-02",
+   "items": [
+    {
+     "kind": "new",
+     "audience": "admin",
+     "de": "Zeitpläne „winget-Updates“ nehmen jetzt automatisch Ihr eigenes Paket für ein Programm aus der Paketliste – mit allen Schritten, z. B. „erst deinstallieren, dann winget“. Ebenso ein winget-Cache-Paket, dem Sie eigene Schritte hinzugefügt haben; diese Schritte bleiben bei neuen Versionen erhalten. Die Vorschau zeigt, welches Paket verwendet wird.",
+     "en": "\"winget updates\" schedules now automatically use your own package for a program from the package list – with all steps, e.g. \"uninstall first, then winget\". The same for a winget cache package to which you added own steps; these steps are kept with new versions. The preview shows which package is used."
+    },
+    {
+     "kind": "fixed",
+     "audience": "admin",
+     "de": "„Jetzt ausführen“ und „Auswahl erneut versorgen“ versuchen fehlgeschlagene winget-Updates sofort erneut (vorher passierte bis zum Ablauf der Wartezeit nichts). „Verlauf zurücksetzen“ wirkt jetzt auch bei winget-Zeitplänen, und Vorschau sowie Lauf sagen, warum etwas ausgelassen wird.",
+     "en": "\"Run now\" and \"Re-serve selected\" try failed winget updates again at once (before, nothing happened until the wait was over). \"Reset history\" now also works for winget schedules, and the preview and the run say why something is left out."
+    }
+   ]
+  },
+  {
    "version": "2.62.3",
    "date": "2026-12-01",
    "items": [

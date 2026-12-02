@@ -869,9 +869,24 @@ def _inventory_info(since, an):
           "msix_builtin_hidden": bool(db.setting("msix_hide_builtin")),
           "overrides": v("SELECT COUNT(*) FROM winget_overrides"),
           "update_packages": v("SELECT COUNT(*) FROM winget_update_packages"),
+          # 2.63.0: winget schedules with own packages from the package list, "Verlauf zurücksetzen" rows
+          "schedules_own_packages_on": v("SELECT COUNT(*) FROM schedules WHERE kind='winget' AND COALESCE(json_extract(winget, '$.own_packages'), 1) != 0"),
+          "schedules_own_packages_off": v("SELECT COUNT(*) FROM schedules WHERE kind='winget' AND json_extract(winget, '$.own_packages') = 0"),
+          "schedule_resets": v("SELECT COUNT(*) FROM schedule_resets"),
+          "cache_packages_with_own_steps": v("""SELECT COUNT(*) FROM winget_cache w JOIN packages p ON p.id = w.package_id
+                                                 WHERE json_array_length(COALESCE(json_extract(p.steps, '$.pre'), '[]'))
+                                                     + json_array_length(COALESCE(json_extract(p.steps, '$.post'), '[]')) > 0"""),
           # 2.61.0: cache entries whose manifest has "Upgrade" switches (only used when updating, like winget)
           "cache_entries": v("SELECT COUNT(*) FROM winget_cache"),
           "cache_with_upgrade_switches": v("SELECT COUNT(*) FROM winget_cache WHERE COALESCE(upgrade_args, '') != ''")}
+    try:  # 2.63.0: outdated programs with exactly one / several own packages (counts only, at most 300 IDs checked)
+        from . import deploy
+        libn = [len(deploy.library_update_packages(r["w"])) for r in db.q(
+            "SELECT DISTINCT lower(winget_id) w FROM software WHERE outdated=1 AND winget_id IS NOT NULL LIMIT 300")]
+        wg["outdated_ids_with_own_package"] = sum(1 for n in libn if n == 1)
+        wg["outdated_ids_with_several_own_packages"] = sum(1 for n in libn if n > 1)
+    except Exception as e:
+        wg["own_package_error"] = type(e).__name__
     cl = lambda expr: {str(r["k"]): r["n"] for r in db.q(  # noqa: E731
         f"SELECT {expr} k, COUNT(*) n FROM computers WHERE last_scan IS NOT NULL GROUP BY 1 ORDER BY n DESC LIMIT 15")}
     clients = {"powershell": cl("json_extract(extra, '$.ps_version')"), "language_mode": cl("json_extract(extra, '$.ps_language')"),
@@ -992,7 +1007,7 @@ Dateien
   update_status.json   Update-Status: Microsoft-Abgleich, Stände je Status, Office-Installationen je Produkt/Kanal/Version
                        leistung.json enthält außerdem: Dauer jeder Seite seit dem Start, Größe der Scan-Ergebnisse je Bereich,
                        Datenbank je Tabelle, Fernsitzungen, Hintergrundaufgaben und tägliche Läufe (mit Fehlern)
-  inventar.json        Scan-Fehler je Bereich, winget-Zuordnung (mit winget-Cache-Einträgen und solchen mit Upgrade-Schaltern), Clients (PowerShell-Version, Sprachmodus, winget, Edition,
+  inventar.json        Scan-Fehler je Bereich, winget-Zuordnung (mit winget-Cache-Einträgen und solchen mit Upgrade-Schaltern bzw. eigenen Schritten, veralteten Programmen mit einem oder mehreren eigenen Paketen, winget-Zeitplänen mit/ohne eigene Pakete und zurückgesetzten Verläufen), Clients (PowerShell-Version, Sprachmodus, winget, Edition,
                        ESU, Entra/MDM, Virtualisierung, Office Klick-und-Los, Secure Boot, SMB1 … – nur Anzahlen),
                        Gruppenrichtlinien-Verlauf und gpresult seit dem Start (Aufrufe, Fehler, Dauer, Auswertungsqualität),
                        Tools (je Typ, gpupdate-Zeilen ohne Antwort)

@@ -272,6 +272,10 @@ CREATE TABLE IF NOT EXISTS news_seen(username TEXT PRIMARY KEY, version TEXT, at
 CREATE TABLE IF NOT EXISTS user_prefs(username TEXT NOT NULL, key TEXT NOT NULL, value TEXT, at TEXT,
   PRIMARY KEY(username, key));
 
+-- 2.63.0: "Verlauf zurücksetzen" of a schedule - failed attempts before "at" no longer count (computer_id 0 = all)
+CREATE TABLE IF NOT EXISTS schedule_resets(schedule_id INTEGER NOT NULL, computer_id INTEGER NOT NULL, at TEXT,
+  PRIMARY KEY(schedule_id, computer_id));
+
 -- 2.62.0: label printers for printing without the print dialog - on a computer (USB, printer name from the scan) or in the network (host:port)
 CREATE TABLE IF NOT EXISTS label_printers(
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, lang TEXT NOT NULL, kind TEXT NOT NULL,

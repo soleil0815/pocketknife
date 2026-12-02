@@ -3552,6 +3552,7 @@ def api_schedule_update(sid: int, data: dict = Body(...), user=U):
 @app.delete("/api/schedules/{sid}")
 def api_schedule_delete(sid: int, user=U):
     db.ex("DELETE FROM schedules WHERE id=?", (sid,))
+    db.ex("DELETE FROM schedule_resets WHERE schedule_id=?", (sid,))
     pklog.info("deploy", f"Zeitplan #{sid} gelöscht.", user=user["username"])
     return {"ok": True}
 
@@ -3617,10 +3618,16 @@ def api_schedule_reset(sid: int, data: dict = Body(default={}), user=U):
         ids = sorted(access.computer_ids(user))  # OU admin: "all" = all of their computers
         if not ids:
             return {"ok": True}
+    now = util.now()
     if ids:
         db.ex(f"DELETE FROM schedule_targets WHERE schedule_id=? AND computer_id IN ({','.join('?' * len(ids))})", (sid, *ids))
     else:
         db.ex("DELETE FROM schedule_targets WHERE schedule_id=?", (sid,))
+    # 2.63.0: also for winget updates - failed attempts before now no longer hold the computer back
+    # (wait after a failure, max. failed attempts); before, the reset did not affect winget schedules at all
+    for cid in (ids or [0]):
+        db.ex("""INSERT INTO schedule_resets(schedule_id, computer_id, at) VALUES(?,?,?)
+                 ON CONFLICT(schedule_id, computer_id) DO UPDATE SET at=excluded.at""", (sid, cid, now))
     return {"ok": True}
 
 
