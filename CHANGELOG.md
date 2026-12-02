@@ -2,6 +2,15 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.63.0 (02.12.2026)
+- **winget update schedules use your own packages:** if the package list has exactly one own package with a winget step (install/update) for a program - e.g. "uninstall first, then winget" -, the schedule now uses it with all its steps instead of a plain `winget upgrade`, without choosing it at the program first. The same for a winget cache package to which you added steps in Preparation or Finalize. Order: update package chosen at the program → exactly one own package → cache package with own steps → standard. Several matching own packages: standard and a note in the preview. Tenant packages and cache-generated packages do not count. New option "Eigene Pakete" in the schedule (on by default)
+- **winget cache:** own steps in Preparation and Finalize of a cache package are kept when a new version arrives - only the installation step is created again (before, every refresh overwrote them)
+- **Fixed - "Jetzt ausführen" / "Auswahl erneut versorgen" did nothing for a winget schedule after a failure:** a manual run now tries failed and postponed programs again at once, without the wait after a failure and the limit of failed attempts; automatic runs keep both. "Verlauf zurücksetzen" now also applies to winget schedules (new table `schedule_resets`: failures before the reset no longer count). A run that starts nothing says why per computer and program
+- **Preview:** per program the package that will be used, and what is left out with the reason (running, wait after a failure until …, failed attempts, postponed, version not approved, no winget and not in the cache) plus how many a manual run would still serve
+- **Diagnostic package:** counts of winget schedules with/without own packages, reset histories, cache packages with own steps, outdated programs with one or several own packages
+- Help (de/en) and README
+- **Self-test:** package choice (order, ambiguity, tenant/cache/uninstall-only excluded), cache steps kept on refresh, manual vs. automatic run, reset, reasons, preview, run with the own package
+
 ## pocketknife-2.62.3 (01.12.2026)
 - **Fixed - label printer on a computer (USB): a successful print was reported as an error** ("Aufgabe wurde ohne Ergebnis beendet (PK_STATE:Ready:0)"). The print script ended itself with `exit` inside POCKET KNIFE's task wrapper, so the wrapper could not write its result; the label came out, the message was wrong. Now the script hands its result to the wrapper (no `exit`). The old message disappears with the next print
 - **Settings → Inventar → Etiketten:** the label printer table stays inside the card - long names and the connection wrap, on narrow screens the buttons go below each other (before the row with "Testetikett", "Bearbeiten", "Löschen" stuck out on the right)

@@ -873,10 +873,20 @@ def _save_package(e, man, p, folder, file):
             "arguments": p["arguments"], "copy_folder": True, "detect_name": p["detect_name"],
             "detect_version": p["detect_version"], "product_code": p["product_code"], "success_codes": p["success_codes"],
             "title": f"{name} {man.get('PackageVersion')}"}
+    # 2.63.0: own steps before and after the installation (e.g. "uninstall first") are kept on every new version -
+    # only the installation step is replaced. With own steps, winget update schedules use this package for all computers.
+    pre, post = [], []
+    old_pid = e["package_id"]
+    if old_pid:
+        try:
+            old_st = json.loads(db.val("SELECT steps FROM packages WHERE id=?", (old_pid,), None) or "{}")
+        except ValueError:
+            old_st = {}
+        pre, post = list(old_st.get("pre") or []), list(old_st.get("post") or [])
     data = {"name": f"{name} (winget-Cache)", "version": str(man.get("PackageVersion") or ""),
-            "description": f"Automatisch aus dem winget-Katalog ({e['winget_id']}) – wird bei jeder neuen Version neu "
-                           "erzeugt; Änderungen hier gehen dabei verloren.",
-            "steps": {"pre": [], "main": [step], "post": []}, "reboot": "never", "rescan": 1, "run_as": "default"}
+            "description": f"Automatisch aus dem winget-Katalog ({e['winget_id']}) – der Installationsschritt wird bei jeder "
+                           "neuen Version neu erzeugt; eigene Schritte in Vorbereitung und Abschluss bleiben erhalten.",
+            "steps": {"pre": pre, "main": [step], "post": post}, "reboot": "never", "rescan": 1, "run_as": "default"}
     v = steps.clean_package(data)
     v["type"] = "custom"
     v["winget_id"] = e["winget_id"]  # for schedules: "already running / last failed" per winget ID

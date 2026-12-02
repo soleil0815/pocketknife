@@ -4904,8 +4904,16 @@ async function schedulePreview(s) {
   const p = await run(() => GET(`/api/schedules/${s.id}/preview`));
   if (!p) return;
   if (p.kind === 'winget') {
-    showOutput(`Vorschau: ${s.name}`, p.items.length ? p.items.map((x) => `${x.winget_id}\n   ${x.computers.join(', ')}${x.offline.length ? `\n   (offline: ${x.offline.join(', ')})` : ''}`).join('\n\n')
-      : 'Derzeit keine veraltete Software mit winget-Zuordnung auf den Zielen.');
+    // 2.63.0: which package each update uses, and what is left out and why
+    const how = { explicit: 'Update-Paket', library: 'eigenes Paket', cache: 'winget-Cache-Paket mit eigenen Schritten' };
+    const parts = p.items.map((x) => `${x.winget_id}  →  ${x.package ? `${tr(how[x.how] || 'Paket')} „${x.package}“` : tr('winget upgrade / winget-Cache')}\n   ${x.computers.join(', ')}`
+      + `${x.offline.length ? `\n   (${tr('offline')}: ${x.offline.join(', ')})` : ''}${x.note ? `\n   ${tr('Hinweis')}: ${tr(x.note)}` : ''}`);
+    if (!parts.length) parts.push(tr('Ein automatischer Lauf hätte derzeit nichts zu tun.'));
+    if ((p.held || []).length) {
+      parts.push(tr('Ausgelassen:') + '\n' + p.held.map((x) => `   ${x.computer}: ${x.winget_id} – ${tr(x.reason)}${x.until ? ` (${fmtDate(x.until)})` : ''}`).join('\n'));
+      if (p.manual_more > 0) parts.push(fmtT('„Jetzt ausführen“ bzw. „Auswahl erneut versorgen“ versucht {0} davon sofort – ohne Wartezeit und Fehlversuchsgrenze.', p.manual_more));
+    }
+    showOutput(`Vorschau: ${s.name}`, parts.join('\n\n'));
   } else showOutput(`Vorschau: ${s.name}`, `${p.members} Ziel(e), davon ${p.online} online.`);
 }
 
@@ -4915,7 +4923,10 @@ async function runSchedule(s, ids = null, force = false) {
   if (r.count > 1) { toast(`${r.count} Bereitstellungen gestartet`, 'ok'); go('#/deployments'); }
   else if (r.deployment_id) { toast('Bereitstellung gestartet', 'ok'); go(`#/deployment/${r.deployment_id}`); }
   else if (r.blocked) toast(r.blocked, 'err');
-  else toast(s.kind === 'winget' ? 'Nichts zu tun – keine veraltete Software auf den Online-Zielen (offline Ziele sind vorgemerkt).'
+  else if (s.kind === 'winget' && (r.held || []).length) {
+    // 2.63.0: say why nothing started (excluded, release pending, running, without winget …)
+    showOutput(`${s.name}: ${tr('nichts gestartet')}`, tr('Auf den Online-Zielen wurde nichts gestartet:') + '\n\n' + r.held.map((x) => '   ' + tr(x)).join('\n'));
+  } else toast(s.kind === 'winget' ? 'Nichts zu tun – keine veraltete Software auf den Online-Zielen (offline Ziele sind vorgemerkt).'
     : 'Nichts zu tun – alle Ziele sind bereits versorgt, offline (vorgemerkt), in der Wartezeit oder laufen noch. „Erneut versorgen“ erzwingt es.');
 }
 
@@ -4927,7 +4938,7 @@ async function scheduleDlg(id, preset = {}) {
   s = s ? JSON.parse(JSON.stringify(s)) : { name: '', description: '', enabled: 1, kind: kind0,
     triggers: kind0 === 'winget' ? [{ type: 'interval', every: 24, unit: 'h', enabled: true, start: '' }, { type: 'heartbeat', enabled: true }] : [],
     targets: { computers: [], collections: [] }, packages: preset.packages || [],
-    winget: { mode: 'all', ids: '', exclude: '', scope: '' },
+    winget: { mode: 'all', ids: '', exclude: '', scope: '', own_packages: true },
     window: { enabled: kind0 === 'winget', days: [1, 2, 3, 4, 5], start: '07:00', end: '18:00' },
     options: { stop_on_fail: true, offline: 'wait', skip_successful: true, max_attempts: kind0 === 'winget' ? 0 : 0,
       retry_wait_hours: kind0 === 'winget' ? 24 : 0, renew_after_hours: 0, retry_failed: true }, tenant_id: null };
@@ -4964,8 +4975,11 @@ async function scheduleDlg(id, preset = {}) {
   const pickBtn = (ta, key) => h('button.ghost.small', { type: 'button', style: { marginTop: '6px' }, onclick: () => wingetIdPickDlg(ta, (v) => { w[key] = v; }) }, icon('list'), 'Aus dem Inventar wählen …');
   const idsRow = field('winget-IDs', h('div', wIds, pickBtn(wIds, 'ids')), 'Durch Komma oder Zeilenumbruch getrennt.');
   idsRow.forEach((x) => x && (x.style.display = w.mode === 'specific' ? '' : 'none'));
-  const wingetBox = h('div', h('p.muted.small', { style: { marginTop: 0 } }, 'Aktualisiert auf den Zielen alle Programme, für die das Inventar eine neuere Version im winget-Katalog kennt (sichere Zuordnung). Je Programm entsteht eine Bereitstellung „winget upgrade“; nach dem Update wird neu inventarisiert. Computer vor Windows 10 1809 / Server 2019 werden ausgelassen.'),
-    h('div.form', field('Programme', wMode), idsRow, field('Ausnahmen', h('div', wEx, pickBtn(wEx, 'exclude')), 'Diese winget-IDs nie automatisch aktualisieren.'), field('Bereich', wScope)));
+  const wingetBox = h('div', h('p.muted.small', { style: { marginTop: 0 } }, 'Aktualisiert auf den Zielen alle Programme, für die das Inventar eine neuere Version im winget-Katalog kennt (sichere Zuordnung). Je Programm entsteht eine Bereitstellung – „winget upgrade“ oder Ihr eigenes Paket dafür; nach dem Update wird neu inventarisiert. Computer vor Windows 10 1809 / Server 2019 werden aus dem winget-Cache versorgt oder ausgelassen. „Jetzt ausführen“ versucht Fehlgeschlagenes sofort erneut; automatische Läufe warten die Wartezeit nach Fehlschlag ab.'),
+    h('div.form', field('Programme', wMode), idsRow, field('Ausnahmen', h('div', wEx, pickBtn(wEx, 'exclude')), 'Diese winget-IDs nie automatisch aktualisieren.'), field('Bereich', wScope),
+      // 2.63.0: own packages from the package list instead of a plain winget upgrade
+      field('Eigene Pakete', h('label.chk', h('input', { type: 'checkbox', checked: w.own_packages !== false, onchange: (e) => { w.own_packages = e.target.checked; } }), tr('verwenden, wenn vorhanden')),
+        'Gibt es unter Pakete genau ein eigenes Paket mit einem winget-Schritt für das Programm (z. B. „erst deinstallieren, dann winget“), nimmt der Zeitplan dieses Paket mit allen Schritten statt eines einfachen „winget upgrade“. Ebenso ein winget-Cache-Paket, dem Sie Schritte vor oder nach der Installation hinzugefügt haben. Ein beim Programm gewähltes Update-Paket (Software → Programm → Update-Paket) geht immer vor; bei mehreren eigenen Paketen dort eines wählen. Die Vorschau zeigt, welches Paket verwendet wird.')));
   // Targets
   const colSet = new Set(s.targets.collections);
   const colBox = await collPicker(colSet);

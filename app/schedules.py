@@ -20,7 +20,8 @@ DEFAULT_OPTIONS = {"stop_on_fail": True, "offline": "wait", "skip_successful": T
                    "only_online": True, "retry_wait_hours": 0, "renew_after_hours": 0, "retry_failed": True,
                    "wake_offline": False,  # 2.31: wake powered-off targets beforehand via Wake-on-LAN (default: no)
                    "in_use_wait": True}  # 2.56.0: update lock - do not touch a program that is open (inuse.py)
-DEFAULT_WINGET = {"mode": "all", "ids": "", "exclude": "", "scope": ""}
+DEFAULT_WINGET = {"mode": "all", "ids": "", "exclude": "", "scope": "",
+                  "own_packages": True}  # 2.63.0: use own packages from the package list for a winget ID
 DEFAULT_WINDOW = {"enabled": False, "days": [1, 2, 3, 4, 5, 6, 7], "start": "00:00", "end": "23:59"}
 DEFERRED = "__window"  # marker in schedule_trigger_state: run is due, waiting for the time window
 RETRY = "__retry"  # marker: run could not be started (error) – will be made up for
@@ -106,7 +107,8 @@ def clean(data):
     w = {**DEFAULT_WINGET, **(data.get("winget") or {})}
     wg = {"mode": "specific" if w.get("mode") == "specific" else "all",
           "ids": ", ".join(_list(w.get("ids"))), "exclude": ", ".join(_list(w.get("exclude"))),
-          "scope": w.get("scope") if w.get("scope") in ("machine", "user") else ""}
+          "scope": w.get("scope") if w.get("scope") in ("machine", "user") else "",
+          "own_packages": bool(w.get("own_packages", True))}
     if kind == "winget" and wg["mode"] == "specific" and not wg["ids"]:
         raise ValueError("Mindestens eine winget-ID angeben (oder „alle veralteten“ wählen).")
     for wid in _ids(wg["ids"]) | _ids(wg["exclude"]):
@@ -342,9 +344,17 @@ def composite_package(s):
 
 
 # --- winget updates ---------------------------------------------------------------------------
-def winget_candidates(s, cids=None, online_only=True, fresh=False):
+def _resets(sid):
+    """2.63.0: "Verlauf zurücksetzen" per computer (0 = all) - failed attempts before it no longer count."""
+    return {r["computer_id"]: r["at"] for r in db.q("SELECT computer_id, at FROM schedule_resets WHERE schedule_id=?", (sid,))}
+
+
+def winget_candidates(s, cids=None, online_only=True, fresh=False, why=None):
     """{winget_id: [computer_ids]} – outdated software of the targets with a reliable winget mapping.
-    2.56.0: programs postponed by the update lock wait for their next attempt (fresh=True: manual run, no wait)."""
+    2.56.0: programs postponed by the update lock wait for their next attempt (fresh=True: manual run, no wait).
+    2.63.0: a manual run (fresh=True: "Jetzt ausführen", "Auswahl erneut versorgen") also tries again at once what
+    failed before - without the wait after a failure and the limit of failed attempts (automatic runs keep both).
+    why: dict that receives {(computer_id, winget_id): reason} for everything left out on purpose (for the preview)."""
     targets = members(s) if cids is None else (set(cids) & members(s))
     if not targets:
         return {}
@@ -361,44 +371,78 @@ def winget_candidates(s, cids=None, online_only=True, fresh=False):
     excl = _ids(w["exclude"])
     wait = s["options"].get("retry_wait_hours") or 0
     since = util.ago(hours=wait) if wait else util.now()
-    busy = {(r["computer_id"], (r["wid"] or "").lower()) for r in db.q(
+    resets = _resets(s["id"])
+
+    def counts(cid, finished):
+        r = max(resets.get(cid) or "", resets.get(0) or "")
+        return not r or (finished or "") > r
+    running = {(r["computer_id"], (r["wid"] or "").lower()) for r in db.q(
         """SELECT t.computer_id, json_extract(d.package_json, '$.winget_id') wid FROM deployment_targets t
-           JOIN deployments d ON d.id = t.deployment_id
-           WHERE t.status IN ('queued','running')
-              OR (d.schedule_id = ? AND t.status = 'failed' AND t.finished_at >= ?)""", (s["id"], since))}
+           JOIN deployments d ON d.id = t.deployment_id WHERE t.status IN ('queued','running')""")}
+    failed_recent = {} if fresh else {
+        (r["computer_id"], (r["wid"] or "").lower()): r["finished_at"] for r in db.q(
+            """SELECT t.computer_id, json_extract(d.package_json, '$.winget_id') wid, MAX(t.finished_at) finished_at
+               FROM deployment_targets t JOIN deployments d ON d.id = t.deployment_id
+               WHERE d.schedule_id = ? AND t.status = 'failed' AND t.finished_at >= ?
+               GROUP BY t.computer_id, wid""", (s["id"], since)) if counts(r["computer_id"], r["finished_at"])}
     # "Max. Fehlversuche" also for winget: count consecutive failures per computer and program
     # (do not restart a permanently failing update – e.g. because the program is running – at every trigger)
     fails = {}
-    maxa = s["options"].get("max_attempts") or 0
+    maxa = 0 if fresh else (s["options"].get("max_attempts") or 0)
     if maxa:
-        for r in db.q("""SELECT t.computer_id cid, lower(json_extract(d.package_json, '$.winget_id')) wid, t.status
+        for r in db.q("""SELECT t.computer_id cid, lower(json_extract(d.package_json, '$.winget_id')) wid, t.status, t.finished_at
                          FROM deployment_targets t JOIN deployments d ON d.id = t.deployment_id
                          WHERE d.schedule_id = ? AND t.status IN ('failed','success') ORDER BY t.finished_at""", (s["id"],)):
+            if not counts(r["cid"], r["finished_at"]):
+                continue
             k = (r["cid"], r["wid"] or "")
             fails[k] = fails.get(k, 0) + 1 if r["status"] == "failed" else 0
     out = {}
     from . import inuse, wingetrelease
     waiting = set() if fresh else inuse.not_due(s["id"])
     rel = {}
+    note = (lambda k, t: why.__setitem__(k, t)) if why is not None else (lambda k, t: None)
     for r in rows:
         wl = r["winget_id"].lower()
-        if (only and wl not in only) or wl in excl or (r["computer_id"], wl) in busy or (r["computer_id"], wl) in waiting:
+        key = (r["computer_id"], r["winget_id"])
+        if only and wl not in only:
+            continue
+        if wl in excl:
+            note(key, "ausgenommen im Zeitplan")
+            continue
+        if (r["computer_id"], wl) in running:
+            note(key, "läuft gerade")
+            continue
+        if (r["computer_id"], wl) in failed_recent:
+            ft = util.parse(failed_recent[(r["computer_id"], wl)])
+            until = util.fmt(ft + datetime.timedelta(hours=wait)) if ft else ""
+            note(key, f"fehlgeschlagen – nächster automatischer Versuch nach der Wartezeit ({wait} h)" + (f"|{until}" if until else ""))
+            continue
+        if (r["computer_id"], wl) in waiting:
+            note(key, "zurückgestellt – Programm war geöffnet")
             continue
         if maxa and fails.get((r["computer_id"], wl), 0) >= maxa:
+            note(key, f"{maxa} Fehlversuche – keine automatischen Versuche mehr")
             continue
         # 2.36: new version deferred → only computers with a version older than the approved one
         if wl not in rel:
             rel[wl] = wingetrelease.target(r["winget_id"])
         t = rel[wl]
         if t["state"] == "hold" or (t["state"] == "pin" and not (r["version"] and util.vcmp(str(r["version"]), t["version"]) < 0)):
+            note(key, "neue Version noch nicht freigegeben")
             continue
         if r["computer_id"] not in out.get(r["winget_id"], []):
             out.setdefault(r["winget_id"], []).append(r["computer_id"])
     # 2.35: computers without winget only if the package from the winget cache fits them (Windows version, architecture,
     # actually newer) – otherwise they would be marked/woken on every run and then skipped anyway
-    from . import wingetcache
+    # 2.63.0: an own package (update_choice) goes to all of them - it does not depend on winget or the cache
+    from . import deploy, wingetcache
     for wid in list(out):
-        wg, cache, _skip, _e = wingetcache.split(wid, out[wid])
+        if deploy.update_choice(wid, w.get("own_packages", True))[0]:
+            continue
+        wg, cache, skip, _e = wingetcache.split(wid, out[wid])
+        for c in skip:
+            note((c, wid), "ohne winget und nicht im winget-Cache")
         out[wid] = wg + cache
         if not out[wid]:
             del out[wid]
@@ -439,10 +483,11 @@ def _fire_winget(s, cids, reason, user):
     for wid, ids in sorted(winget_candidates(s, [c for c in targets if c in online], fresh=user is not None).items()):
         # 2.35: computers without winget from the winget cache (same winget ID in the package – "already running"/failed attempts count too)
         wg, cache, _skip, ce = wingetcache.split(wid, ids)
-        up = deploy.update_package(wid)
+        # 2.41: own update package for this winget ID - all computers, current state with all steps
+        # (winget steps in it use the winget cache by themselves where winget is missing)
+        # 2.63.0: also without choosing it at the program - the own package from the package list (update_choice)
+        up, how, _note = deploy.update_choice(wid, s["winget"].get("own_packages", True))
         if up:
-            # 2.41: own update package for this winget ID - all computers, current state with all steps
-            # (winget steps in it use the winget cache by themselves where winget is missing)
             wg, cache = list(ids), []
         for kind, part in (("cache", cache), ("winget", wg)):
             if not part:
@@ -452,7 +497,7 @@ def _fire_winget(s, cids, reason, user):
                     did = deploy.update_with_package(up, wid, part, user or "Zeitplan", pkg_name=None, source="schedule",
                                                      name=f"{s['name']}: {wid}", schedule_id=s["id"], start_now=False,
                                                      target_label=target_label(s))
-                    what = f"Paket „{up['name']}“ für"
+                    what = f"Paket „{up['name']}“ für" if how != "cache" else f"Cache-Paket „{up['name']}“ für"
                 elif kind == "cache":
                     row, pkg = wingetcache.package_for(ce)
                     pkg = dict(pkg, name=f"Auto-Update {wid} (winget-Cache)", tenant_id=s.get("tenant_id"))
@@ -481,7 +526,13 @@ def _fire_winget(s, cids, reason, user):
           (s["id"], *sorted(online & targets)))
     if n:
         pklog.info("deploy", f"Zeitplan „{s['name']}“ ({reason}): {n} winget-Update(s) gestartet.", user=user)
-    return {"deployment_id": first, "count": n}
+        return {"deployment_id": first, "count": n}
+    # 2.63.0: nothing started - say why (instead of only "nothing to do")
+    why: dict = {}
+    winget_candidates(s, [c for c in targets if c in online], fresh=user is not None, why=why)
+    names = {r["id"]: r["name"] for r in db.q("SELECT id, name FROM computers")}
+    held = [f"{names.get(k[0], '?')}: {k[1]} – {v.split('|')[0]}" for k, v in sorted(why.items(), key=lambda x: x[0][1].lower())]
+    return {"deployment_id": None, "count": 0, "held": held[:20]}
 
 
 # 2.31: wake only on a real run (appointment, time window, manual) – not on every heartbeat or catch-up
@@ -649,13 +700,27 @@ def preview(s, only=None):
     names = {r["id"]: r["name"] for r in db.q("SELECT id, name FROM computers")}
     online = {r["id"] for r in db.q("SELECT id FROM computers WHERE online=1 AND winrm=1")}
     if s["kind"] == "winget":
-        cand = winget_candidates(s, online_only=False)
+        from . import deploy
+        why: dict = {}
+        cand = winget_candidates(s, online_only=False, why=why)
         if only is not None:
             cand = {k: [i for i in v if i in only] for k, v in cand.items()}
             cand = {k: v for k, v in cand.items() if v}
-        return {"kind": "winget", "items": [{"winget_id": k, "computers": sorted(names.get(i, "?") for i in v),
-                                             "offline": sorted(names.get(i, "?") for i in v if i not in online)}
-                                            for k, v in sorted(cand.items())]}
+            why = {k: v for k, v in why.items() if k[0] in only}
+        items = []
+        for k, v in sorted(cand.items()):
+            up, how, note = deploy.update_choice(k, s["winget"].get("own_packages", True))
+            items.append({"winget_id": k, "computers": sorted(names.get(i, "?") for i in v),
+                          "offline": sorted(names.get(i, "?") for i in v if i not in online),
+                          "package": up["name"] if up else "", "how": how, "note": note})
+        # 2.63.0: what a run leaves out and why - before, the preview only said "nothing to do"
+        held = [{"winget_id": k[1], "computer": names.get(k[0], "?"), "reason": r.split("|")[0], "until": (r.split("|") + [""])[1]}
+                for k, r in sorted(why.items(), key=lambda x: (x[0][1].lower(), names.get(x[0][0], "")))]
+        manual = winget_candidates(s, online_only=False, fresh=True) if held else {}
+        if only is not None:
+            manual = {k: [i for i in v if i in only] for k, v in manual.items()}
+        return {"kind": "winget", "items": items, "held": held[:200],
+                "manual_more": sum(len(v) for v in manual.values()) - sum(len(v) for v in cand.values()) if held else 0}
     mem = members(s) if only is None else members(s) & only
     return {"kind": "packages", "members": len(mem), "online": len(mem & online)}
 

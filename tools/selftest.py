@@ -12648,6 +12648,141 @@ def _():
         assert code == want_code and want in log, (name, code, log[-500:])
         assert (labelprint.parse_usb(int(code), log) == "") == (want_code == "0")
 
+@test("2.63.0 winget update schedules use the own package from the package list (all steps, e.g. uninstall first) or a winget cache package with own steps; several own packages -> note and standard; cache refresh keeps own steps; a manual run tries again at once (no wait, no attempt limit), 'Verlauf zurücksetzen' also resets winget schedules; preview and an empty run say why")
+def _():
+    from app import deploy, main as _m, schedules, wingetcache
+    adm = {"username": "haupt", "scope": None}
+    wid, wid2 = "Test.Pk263A", "Test.Pk263B"
+    made_p, made_c, made_s, made_w, dids = [], [], [], [], []
+
+    def pkg(name, st, tenant=None):
+        pid = db.ex("INSERT INTO packages(name, version, steps, conditions, run_as, tenant_id, created_at) VALUES(?,'1',?,'{}','default',?,?)",
+                    (name, json.dumps(st), tenant, util.now()))
+        made_p.append(pid)
+        return pid
+    inst = {"id": "w1", "type": "install", "source": "winget", "winget_id": wid, "winget_action": "install"}
+    unin = {"id": "x1", "type": "command", "command": "winget uninstall --id Test.Pk263A"}
+    started, real_start = [], deploy.start
+    deploy.start = lambda d, checked=False: started.append(d)
+    try:
+        cid = db.ex("INSERT INTO computers(name, os_build, online, winrm, created_at) VALUES('PC-2630', '26100.1', 1, 1, ?)", (util.now(),))
+        made_c.append(cid)
+        db.ex("INSERT INTO software(computer_id, name, version, winget_id, winget_latest, outdated, winget_sure) VALUES(?,?,?,?,?,1,1)",
+              (cid, "Testprogramm", "1.0", wid, "2.0"))
+        # --- which package: none -> standard; uninstall-only, tenant and cache-generated packages never count
+        assert deploy.update_choice(wid) == (None, "", "")
+        pkg("Nur deinstallieren", {"main": [dict(inst, winget_action="uninstall")]})
+        tid = db.ex("INSERT INTO tenants(name, created_at) VALUES('Mandant 263', ?)", (util.now(),))
+        pkg("Mandant 263", {"main": [inst]}, tid)
+        cp = pkg("Cache-generiert", {"main": [inst]})
+        made_w.append(db.ex("INSERT INTO winget_cache(winget_id, package_id, version) VALUES('Test.Pk263Z', ?, '1')", (cp,)))
+        assert deploy.library_update_packages(wid) == [] and deploy.update_choice(wid)[0] is None
+        own = pkg("Testprogramm sauber", {"pre": [unin], "main": [inst]})
+        row, how, note = deploy.update_choice(wid.lower())
+        assert row["id"] == own and how == "library" and not note, (row, how, note)
+        assert deploy.update_choice(wid, own_packages=False) == (None, "", "")
+        # legacy step format ({"type": "winget", "action": ...}) counts too
+        assert [r["id"] for r in deploy.library_update_packages(wid)] == [own]
+        # explicit choice at the program goes first
+        other = pkg("Anderes Paket", {"main": [unin]})
+        _m.api_winget_update_package({"winget_id": wid, "package_id": other}, adm)
+        assert deploy.update_choice(wid)[:2] == (db.q1("SELECT * FROM packages WHERE id=?", (other,)), "explicit")
+        _m.api_winget_update_package({"winget_id": wid, "package_id": None}, adm)
+        # two own packages: standard and a note to choose one
+        second = pkg("Testprogramm zweit", {"main": [dict(inst, winget_action="upgrade")]})
+        row, how, note = deploy.update_choice(wid)
+        assert row is None and how == "" and "Mehrere eigene Pakete" in note and "Testprogramm zweit" in note, note
+        db.ex("DELETE FROM packages WHERE id=?", (second,))
+        # --- winget cache package with own steps; refresh keeps them
+        e = {"winget_id": wid2, "name": "Test B", "package_id": None}
+        man = {"PackageName": "Test B", "PackageVersion": "1.0"}
+        p = {"install_type": "msi", "arguments": "/qn", "detect_name": "Test B", "detect_version": "1.0", "product_code": "",
+             "success_codes": "0,3010"}
+        cpid = wingetcache._save_package(e, man, p, "winget-cache/Test.Pk263B/1.0", "b.msi")
+        made_p.append(cpid)
+        made_w.append(db.ex("INSERT INTO winget_cache(winget_id, package_id, version) VALUES(?, ?, '1.0')", (wid2, cpid)))
+        assert deploy.cache_package_with_steps(wid2) is None and deploy.update_choice(wid2)[0] is None, "plain cache package: standard"
+        st = json.loads(db.val("SELECT steps FROM packages WHERE id=?", (cpid,)))
+        st["pre"] = [dict(unin, id="x2", command="winget uninstall --id Test.Pk263B")]
+        db.ex("UPDATE packages SET steps=? WHERE id=?", (json.dumps(st), cpid))
+        assert deploy.update_choice(wid2)[1] == "cache"
+        e["package_id"] = cpid
+        assert wingetcache._save_package(e, dict(man, PackageVersion="1.1"), dict(p, detect_version="1.1"), "winget-cache/Test.Pk263B/1.1", "b.msi") == cpid
+        st2 = json.loads(db.val("SELECT steps FROM packages WHERE id=?", (cpid,)))
+        assert [x["id"] for x in st2["pre"]] == ["x2"] and "1.1" in st2["main"][0]["folder"], st2
+        assert "bleiben erhalten" in db.val("SELECT description FROM packages WHERE id=?", (cpid,))
+        # --- schedule: default own_packages on
+        sid = schedules.save(None, {"name": "Winget 263", "kind": "winget", "winget": {"mode": "specific", "ids": wid}, "triggers": [],
+                                    "targets": {"computers": [cid], "collections": []}, "enabled": True,
+                                    "options": {"max_attempts": 2, "retry_wait_hours": 0}})
+        made_s.append(sid)
+        s = schedules.get(sid)
+        assert s["winget"]["own_packages"] is True
+        assert schedules.get(schedules.save(sid, dict(s, winget=dict(s["winget"], own_packages=False))))["winget"]["own_packages"] is False
+        db.ex("UPDATE schedules SET winget=json_set(winget, '$.own_packages', json('true')) WHERE id=?", (sid,))
+        s = schedules.get(sid)
+        assert schedules.winget_candidates(s, [cid]) == {wid: [cid]}
+
+        def fail(minutes):
+            did = deploy.create(deploy.adhoc_winget(wid, "upgrade"), [cid], "t", source="schedule", schedule_id=sid, start_now=False)
+            dids.append(did)
+            db.ex("UPDATE deployment_targets SET status='failed', finished_at=? WHERE deployment_id=?", (util.ago(minutes=minutes), did))
+        fail(20)
+        fail(15)
+        why: dict = {}
+        assert schedules.winget_candidates(s, [cid], why=why) == {}, "2 failed attempts: no more automatic attempts"
+        assert why[(cid, wid)].startswith("2 Fehlversuche"), why
+        assert schedules.winget_candidates(s, [cid], fresh=True) == {wid: [cid]}, "manual run tries again"
+        pv = schedules.preview(s)
+        assert pv["items"] == [] and pv["held"][0]["computer"] == "PC-2630" and pv["manual_more"] == 1, pv
+        # empty automatic run says why; a manual run starts the own package with all steps
+        r = schedules._fire_winget(s, None, "Test", None)
+        assert r["count"] == 0 and "PC-2630" in r["held"][0] and "Fehlversuche" in r["held"][0], r
+        r = schedules._fire_winget(s, None, "Jetzt ausführen", "haupt")
+        dids.append(r["deployment_id"])
+        d = db.q1("SELECT * FROM deployments WHERE id=?", (r["deployment_id"],))
+        assert r["count"] == 1 and d["package_id"] == own and r["deployment_id"] in started, (r, dict(d))
+        assert [x["id"] for x in json.loads(d["package_json"])["steps"]["pre"]] == ["x1"], "all steps of the own package"
+        assert "Testprogramm sauber" in db.val("SELECT message FROM schedule_targets WHERE schedule_id=? AND computer_id=?", (sid, cid))
+        why = {}
+        assert schedules.winget_candidates(s, [cid], fresh=True, why=why) == {} and why[(cid, wid)] == "läuft gerade"
+        db.ex("UPDATE deployment_targets SET status='failed', finished_at=? WHERE deployment_id=?", (util.ago(minutes=10), r["deployment_id"]))
+        # "Verlauf zurücksetzen": earlier failures no longer count
+        _m.api_schedule_reset(sid, {}, adm)
+        assert db.val("SELECT COUNT(*) FROM schedule_resets WHERE schedule_id=? AND computer_id=0", (sid,)) == 1
+        assert schedules.winget_candidates(s, [cid]) == {wid: [cid]}
+        pv = schedules.preview(s)
+        assert pv["items"][0]["package"] == "Testprogramm sauber" and pv["items"][0]["how"] == "library" and pv["held"] == [], pv
+        # wait after a failure: automatic runs wait (reason with the time), manual not
+        db.ex("UPDATE schedules SET options=json_set(options, '$.retry_wait_hours', 24) WHERE id=?", (sid,))
+        db.ex("UPDATE schedule_resets SET at=? WHERE schedule_id=?", (util.ago(hours=2), sid))
+        s = schedules.get(sid)
+        why = {}
+        assert schedules.winget_candidates(s, [cid], why=why) == {} and "Wartezeit (24 h)|" in why[(cid, wid)], why
+        assert schedules.winget_candidates(s, [cid], fresh=True) == {wid: [cid]}
+        # deleting the schedule removes the reset rows
+        _m.api_schedule_delete(sid, adm)
+        made_s.remove(sid)
+        assert not db.val("SELECT COUNT(*) FROM schedule_resets WHERE schedule_id=?", (sid,))
+        # UI
+        js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "app.js"), encoding="utf-8").read()
+        assert "own_packages: true" in js and "w.own_packages !== false" in js and "Ausgelassen" in js and "nichts gestartet" in js
+    finally:
+        deploy.start = real_start
+        for did in dids:
+            db.ex("DELETE FROM deployment_targets WHERE deployment_id=?", (did,))
+            db.ex("DELETE FROM deployments WHERE id=?", (did,))
+        for sid_ in made_s:
+            db.ex("DELETE FROM schedules WHERE id=?", (sid_,))
+        db.ex("DELETE FROM schedule_targets WHERE computer_id IN (SELECT id FROM computers WHERE name='PC-2630')")
+        db.ex("DELETE FROM software WHERE winget_id=?", (wid,))
+        for w_ in made_w:
+            db.ex("DELETE FROM winget_cache WHERE id=?", (w_,))
+        for p_ in made_p:
+            db.ex("DELETE FROM packages WHERE id=?", (p_,))
+        for c_ in made_c:
+            db.ex("DELETE FROM computers WHERE id=?", (c_,))
+        db.ex("DELETE FROM tenants WHERE name='Mandant 263'")
 
 
 def main():
@@ -12669,3 +12804,4 @@ def main():
 if __name__ == "__main__":
     socket.setdefaulttimeout(15)
     sys.exit(main())
+
