@@ -294,8 +294,8 @@ def match(name, publisher, key, msix=False):
     # "safe": product code match, single candidate or clear gap - and no variant deviation (ESR, Beta ...)
     sure = s0 > -5 and (ranked[0] in by_pc or len(ranked) == 1 or s0 - s1 >= 2)
     if not sure and s0 > -5:
-        # 2.63.2: the same program offered once per installer type (Google.Chrome = MSI, Google.Chrome.EXE = EXE) is not
-        # ambiguous - decide like winget by how it is installed (MSI: product code GUID as uninstall key)
+        # 2.63.2: the same program offered once per installer type (Google.Chrome, Google.Chrome.EXE) is not ambiguous -
+        # it is the base ID, the one winget lists for the installed program
         top = [k for k in ranked if _score(pkgs[k], name, pub, k in by_pc) > s0 - 2]
         pick = _flavour_pick([pkgs[k]["id"] for k in top], key)
         if pick:
@@ -305,31 +305,20 @@ def match(name, publisher, key, msix=False):
 
 
 _FLAVOURS = ("exe", "msi")
-_GUID = re.compile(r"^\{?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}?$", re.I)
 
 
 def _flavour_pick(ids, key):
-    """2.63.2: ids that only differ by an installer type suffix (X, X.EXE, X.MSI) -> the one for this installation, else None.
-    MSI installation (uninstall key is a product code GUID): X.MSI, or X when there is an X.EXE; otherwise X.EXE, or X when
-    there is an X.MSI."""
+    """2.63.2: ids that only differ by an installer type suffix (X, X.EXE, X.MSI) are one program -> X, the established ID
+    that winget itself lists for an installed program (winget upgrade --id X, like Winget-AutoUpdate). None otherwise."""
     if len(ids) < 2:
         return None
     base = min(ids, key=len)
-    by = {}
     for i in ids:
         if i.lower() == base.lower():
-            by[""] = i
             continue
-        if not i.lower().startswith(base.lower() + "."):
+        if not i.lower().startswith(base.lower() + ".") or i[len(base) + 1:].lower() not in _FLAVOURS:
             return None
-        suf = i[len(base) + 1:].lower()
-        if suf not in _FLAVOURS:
-            return None
-        by[suf] = i
-    msi = bool(key and _GUID.match(key.strip()))
-    if msi:
-        return by.get("msi") or (by.get("") if "exe" in by else None)
-    return by.get("exe") or (by.get("") if "msi" in by else None)
+    return base
 
 
 def _apply(rows):

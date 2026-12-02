@@ -12792,7 +12792,7 @@ def _():
     assert "triggers: []," in body and "type: 'interval'" not in body and "type: 'heartbeat'" not in body, "no preset triggers"
     assert "window: { enabled: false," in body, "no preset time window"
 
-@test("2.63.2 one program offered once per installer type (Google.Chrome MSI / Google.Chrome.EXE) is a reliable winget match - decided by how it is installed; really ambiguous names stay unsure and the preview says why")
+@test("2.63.2 one program offered once per installer type (Google.Chrome / Google.Chrome.EXE) is a reliable winget match with the base ID Google.Chrome; really ambiguous names stay unsure and the preview says why")
 def _():
     import sqlite3 as _sq
     from app import winget, schedules
@@ -12822,14 +12822,14 @@ def _():
         m = winget.match("Google Chrome", "Google LLC", guid)
         assert m[0] == "Google.Chrome" and m[3] is True, m          # MSI installation -> the MSI package
         m = winget.match("Google Chrome", "Google LLC", "Google Chrome")
-        assert m[0] == "Google.Chrome.EXE" and m[3] is True, m      # EXE installation -> the EXE package
-        m = winget.match("Litware App", "", "Litware App")
-        assert m[0] == "Litware.App" and m[3] is True, m            # EXE installation, MSI sibling -> the base
-        assert winget.match("Litware App", "", guid)[:4:3] == ("Litware.App.MSI", True)
+        assert m[0] == "Google.Chrome" and m[3] is True, m          # EXE installation: also the established base ID
+        assert winget.match("Litware App", "", "Litware App")[:4:3] == ("Litware.App", True)
+        assert winget.match("Litware App", "", guid)[:4:3] == ("Litware.App", True)
         assert winget.match("Contoso Tool", "", "Contoso Tool")[3] is False, "other suffix: stays unsure"
         assert winget.match("Viewer", "", "Viewer")[3] is False, "different publishers: stays unsure"
-        assert winget._flavour_pick(["A.B", "A.B.EXE"], guid) == "A.B" and winget._flavour_pick(["A.B", "A.B.EXE"], "x") == "A.B.EXE"
+        assert winget._flavour_pick(["A.B", "A.B.EXE"], guid) == "A.B" and winget._flavour_pick(["A.B.MSI", "A.B", "A.B.EXE"], "x") == "A.B"
         assert winget._flavour_pick(["A.B"], guid) is None and winget._flavour_pick(["A.B", "C.D"], guid) is None
+        assert winget._flavour_pick(["A.B.EXE", "A.B.MSI"], guid) is None, "no base ID: stays unsure"
         # the inventory row becomes reliable and the schedule takes it; an unsure one is named in the preview
         cid = db.ex("INSERT INTO computers(name, os_build, online, winrm, created_at) VALUES('PC-2632', '26100.1', 1, 1, ?)", (util.now(),))
         made_c.append(cid)

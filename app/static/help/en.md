@@ -803,7 +803,7 @@ The software overview combines all installed programs on all computers and shows
 The older **Ignore** in a program's details only removes its winget mapping; these programs are listed in the exclusion list under "Individually ignored programs".
 - **Create package from winget:** right-click, if a winget ID is mapped.
 
-The winget mapping takes variants such as ESR, beta or language versions into account. If winget offers a program twice, once per installer type (e.g. `Google.Chrome` as MSI and `Google.Chrome.EXE`), POCKET KNIFE picks the package matching the installation like winget from 2.63.2 – this counts as a reliable mapping. Uncertain mappings are not updated automatically; the preview of a schedule names them with "winget mapping not unique".
+The winget mapping takes variants such as ESR, beta or language versions into account. If winget offers a program twice, once per installer type (e.g. `Google.Chrome` as MSI and `Google.Chrome.EXE`), from 2.63.2 this is one program with the base ID (`Google.Chrome`) – like winget itself and the "Refresh" button – and a reliable mapping. Uncertain mappings are not updated automatically; the preview of a schedule names them with "winget mapping not unique".
 
 ## Deferring new winget versions {#winget-release}
 

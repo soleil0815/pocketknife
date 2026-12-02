@@ -8,8 +8,8 @@
     {
      "kind": "fixed",
      "audience": "admin",
-     "de": "Google Chrome wurde als veraltet angezeigt, aber von winget-Zeitplänen nie aktualisiert („nichts zu tun“): winget bietet Chrome je Installationsart zweimal an (MSI und EXE). POCKET KNIFE ordnet solche Programme jetzt wie winget eindeutig zu – je nachdem, wie sie installiert sind. Bleibt eine Zuordnung unklar, nennt die Vorschau den Grund.",
-     "en": "Google Chrome was shown as outdated but never updated by winget schedules (“nothing to do”): winget offers Chrome twice, once per installer type (MSI and EXE). POCKET KNIFE now maps such programs unambiguously like winget – depending on how they are installed. If a mapping stays unclear, the preview names the reason."
+     "de": "Google Chrome wurde als veraltet angezeigt, aber von winget-Zeitplänen nie aktualisiert („nichts zu tun“): winget bietet Chrome je Installationsart zweimal an (MSI und EXE). POCKET KNIFE nimmt dafür jetzt eindeutig die ID `Google.Chrome` – wie winget selbst und der Knopf „Aktualisieren“; das gilt für alle so doppelt angebotenen Programme. Bleibt eine Zuordnung unklar, nennt die Vorschau den Grund.",
+     "en": "Google Chrome was shown as outdated but never updated by winget schedules (“nothing to do”): winget offers Chrome twice, once per installer type (MSI and EXE). POCKET KNIFE now takes the ID `Google.Chrome` – like winget itself and the “Refresh” button; this applies to all programs offered twice this way. If a mapping stays unclear, the preview names the reason."
     }
    ]
   },
