@@ -12792,6 +12792,77 @@ def _():
     assert "triggers: []," in body and "type: 'interval'" not in body and "type: 'heartbeat'" not in body, "no preset triggers"
     assert "window: { enabled: false," in body, "no preset time window"
 
+@test("2.63.2 one program offered once per installer type (Google.Chrome MSI / Google.Chrome.EXE) is a reliable winget match - decided by how it is installed; really ambiguous names stay unsure and the preview says why")
+def _():
+    import sqlite3 as _sq
+    from app import winget, schedules
+    ip = winget.index_path()
+    old_idx = open(ip, "rb").read() if os.path.exists(ip) else None
+    made_c, made_s = [], []
+    try:
+        os.makedirs(os.path.dirname(ip), exist_ok=True)
+        if os.path.exists(ip):
+            os.remove(ip)
+        con = _sq.connect(ip)
+        con.execute("CREATE TABLE packages(rowid INTEGER PRIMARY KEY, id TEXT, name TEXT, moniker TEXT, latest_version TEXT, arp_min_version TEXT, arp_max_version TEXT, hash BLOB)")
+        con.execute("CREATE TABLE norm_names2(norm_name TEXT, package INT64)")
+        con.execute("CREATE TABLE norm_publishers2(norm_publisher TEXT, package INT64)")
+        con.execute("CREATE TABLE productcodes2(productcode TEXT, package INT64)")
+        for rid, pid, name in ((1, "Google.Chrome", "Google Chrome"), (2, "Google.Chrome.EXE", "Google Chrome (EXE)"),
+                               (3, "Contoso.Tool", "Contoso Tool"), (4, "Contoso.Tool.Zip", "Contoso Tool"),
+                               (5, "Fabrikam.Viewer", "Viewer"), (6, "Northwind.Viewer", "Viewer"),
+                               (7, "Litware.App", "Litware App"), (8, "Litware.App.MSI", "Litware App")):
+            con.execute("INSERT INTO packages(rowid, id, name, latest_version) VALUES(?, ?, ?, '200.0')", (rid, pid, name))
+        for rid in (1, 2):
+            con.execute("INSERT INTO norm_names2 VALUES('Google Chrome', ?)", (rid,))
+            con.execute("INSERT INTO norm_publishers2 VALUES('Google LLC', ?)", (rid,))
+        con.commit(); con.close()
+        assert winget.load()
+        guid = "{5D1F2A3B-1111-2222-3333-444455556666}"
+        m = winget.match("Google Chrome", "Google LLC", guid)
+        assert m[0] == "Google.Chrome" and m[3] is True, m          # MSI installation -> the MSI package
+        m = winget.match("Google Chrome", "Google LLC", "Google Chrome")
+        assert m[0] == "Google.Chrome.EXE" and m[3] is True, m      # EXE installation -> the EXE package
+        m = winget.match("Litware App", "", "Litware App")
+        assert m[0] == "Litware.App" and m[3] is True, m            # EXE installation, MSI sibling -> the base
+        assert winget.match("Litware App", "", guid)[:4:3] == ("Litware.App.MSI", True)
+        assert winget.match("Contoso Tool", "", "Contoso Tool")[3] is False, "other suffix: stays unsure"
+        assert winget.match("Viewer", "", "Viewer")[3] is False, "different publishers: stays unsure"
+        assert winget._flavour_pick(["A.B", "A.B.EXE"], guid) == "A.B" and winget._flavour_pick(["A.B", "A.B.EXE"], "x") == "A.B.EXE"
+        assert winget._flavour_pick(["A.B"], guid) is None and winget._flavour_pick(["A.B", "C.D"], guid) is None
+        # the inventory row becomes reliable and the schedule takes it; an unsure one is named in the preview
+        cid = db.ex("INSERT INTO computers(name, os_build, online, winrm, created_at) VALUES('PC-2632', '26100.1', 1, 1, ?)", (util.now(),))
+        made_c.append(cid)
+        db.ex("INSERT INTO software(computer_id, name, version, publisher, product_code) VALUES(?, 'Google Chrome', '130.0', 'Google LLC', ?)", (cid, guid))
+        db.ex("INSERT INTO software(computer_id, name, version, product_code) VALUES(?, 'Viewer', '1.0', 'Viewer')", (cid,))
+        winget.match_computer(cid)
+        row = db.q1("SELECT * FROM software WHERE computer_id=? AND name='Google Chrome'", (cid,))
+        assert row["winget_id"] == "Google.Chrome" and row["outdated"] == 1 and row["winget_sure"] == 1, dict(row)
+        sid = schedules.save(None, {"name": "Winget 2632", "kind": "winget", "winget": {"mode": "all"}, "triggers": [],
+                                    "targets": {"computers": [cid], "collections": []}, "enabled": True, "options": {}})
+        made_s.append(sid)
+        s = schedules.get(sid)
+        why: dict = {}
+        out = schedules.winget_candidates(s, [cid], why=why)
+        assert out.get("Google.Chrome") == [cid], out
+        vid = db.val("SELECT winget_id FROM software WHERE computer_id=? AND name='Viewer'", (cid,))
+        assert why.get((cid, vid)) == "winget-Zuordnung nicht eindeutig", why
+        pv = schedules.preview(s)
+        assert any(h["reason"] == "winget-Zuordnung nicht eindeutig" for h in pv["held"]), pv
+        msrc = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "main.py"), encoding="utf-8").read()
+        assert "key='flavour_rematch_2632'" in msrc, "existing assignments are corrected once after the update"
+    finally:
+        for x in made_s:
+            db.ex("DELETE FROM schedules WHERE id=?", (x,))
+        for x in made_c:
+            db.ex("DELETE FROM software WHERE computer_id=?", (x,))
+            db.ex("DELETE FROM computers WHERE id=?", (x,))
+        if os.path.exists(ip):
+            os.remove(ip)
+        if old_idx is not None:
+            open(ip, "wb").write(old_idx)
+        winget.load()
+
 
 
 def main():

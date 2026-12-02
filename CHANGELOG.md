@@ -2,6 +2,12 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.63.2 (02.12.2026)
+- **Fixed - Google Chrome was shown as outdated but never updated by a winget schedule:** the winget catalog offers Chrome twice, once per installer type (`Google.Chrome` = MSI, `Google.Chrome.EXE` = EXE), with the same name. The mapping counted this as ambiguous, so the inventory showed Chrome as outdated while schedules skipped it silently ("nothing to do"). Packages that only differ by an installer type suffix (`.EXE`, `.MSI`) are now one program: the ID is chosen like winget does by how it is installed (uninstall key is a product code GUID -> MSI package, otherwise the EXE package) and the mapping is reliable. Existing assignments are corrected once after the update
+- **Preview / empty run:** an outdated program whose winget mapping is still not unique is now named with the reason "winget-Zuordnung nicht eindeutig" instead of being left out silently
+- Help (de/en)
+- **Self-test:** installer type siblings (MSI/EXE install, base/.MSI), other suffixes and different publishers stay unsure, schedule takes Chrome, reason in the preview
+
 ## pocketknife-2.63.1 (02.12.2026)
 - **New schedules start without triggers:** a new "winget updates" schedule no longer comes with "every 24 hours" and "Heartbeat" preset - the user chooses the triggers, like for "Distribute packages". The time window is also off for every new schedule (before: on, Mon-Fri 07:00-18:00 for winget updates). Help (de/en)
 - **Self-test:** no preset triggers and no preset time window in the schedule dialog

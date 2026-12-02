@@ -398,6 +398,13 @@ def winget_candidates(s, cids=None, online_only=True, fresh=False, why=None):
             k = (r["cid"], r["wid"] or "")
             fails[k] = fails.get(k, 0) + 1 if r["status"] == "failed" else 0
     out = {}
+    if why is not None:  # 2.63.2: say why an outdated program without a reliable winget mapping is left out
+        for r in db.q(f"""SELECT DISTINCT s.computer_id, s.winget_id FROM software s JOIN computers c ON c.id = s.computer_id
+                          WHERE s.outdated = 1 AND s.winget_id IS NOT NULL AND COALESCE(s.winget_sure, 1) = 0
+                            {"AND c.online = 1 AND c.winrm = 1" if online_only else ""} AND c.id IN ({q})""", tuple(targets)):
+            wl = r["winget_id"].lower()
+            if (not only or wl in only) and wl not in excl:
+                why[(r["computer_id"], r["winget_id"])] = "winget-Zuordnung nicht eindeutig"
     from . import inuse, wingetrelease
     waiting = set() if fresh else inuse.not_due(s["id"])
     rel = {}

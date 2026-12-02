@@ -803,7 +803,7 @@ Die Softwareübersicht fasst alle installierten Programme aller Computer zusamme
 Das ältere **Ignorieren** in den Details eines Programms entfernt dagegen nur dessen winget-Zuordnung; diese Programme stehen in der Ausnahmeliste unter „Einzeln ignorierte Programme“.
 - **Paket aus winget anlegen:** Rechtsklick, wenn eine winget-ID zugeordnet ist.
 
-Die winget-Zuordnung berücksichtigt Varianten wie ESR, Beta oder Sprachversionen. Unsichere Zuordnungen werden nicht automatisch aktualisiert.
+Die winget-Zuordnung berücksichtigt Varianten wie ESR, Beta oder Sprachversionen. Bietet winget ein Programm je Installationsart zweimal an (z. B. `Google.Chrome` als MSI und `Google.Chrome.EXE`), wählt POCKET KNIFE ab 2.63.2 wie winget das Paket passend zur Installation – das gilt als sichere Zuordnung. Unsichere Zuordnungen werden nicht automatisch aktualisiert; die Vorschau eines Zeitplans nennt sie mit „winget-Zuordnung nicht eindeutig“.
 
 ## Neue winget-Versionen zurückstellen {#winget-release}
 
