@@ -4940,7 +4940,7 @@ async function scheduleDlg(id, preset = {}) {
     triggers: [],
     targets: { computers: [], collections: [] }, packages: preset.packages || [],
     winget: { mode: 'all', ids: '', exclude: '', scope: '', own_packages: true },
-    window: { enabled: kind0 === 'winget', days: [1, 2, 3, 4, 5], start: '07:00', end: '18:00' },
+    window: { enabled: false, days: [1, 2, 3, 4, 5], start: '07:00', end: '18:00' },  // 2.63.1: off for every new schedule
     options: { stop_on_fail: true, offline: 'wait', skip_successful: true, max_attempts: kind0 === 'winget' ? 0 : 0,
       retry_wait_hours: kind0 === 'winget' ? 24 : 0, renew_after_hours: 0, retry_failed: true }, tenant_id: null };
   if (isNew && preset.packages && preset.packages.length) s.name = (meta.packages.find((x) => x.id === preset.packages[0]) || {}).name || '';
