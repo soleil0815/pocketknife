@@ -2,6 +2,18 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.63.2",
+   "date": "2026-12-02",
+   "items": [
+    {
+     "kind": "fixed",
+     "audience": "admin",
+     "de": "Google Chrome wurde als veraltet angezeigt, aber von winget-Zeitplänen nie aktualisiert („nichts zu tun“): winget bietet Chrome je Installationsart zweimal an (MSI und EXE). POCKET KNIFE ordnet solche Programme jetzt wie winget eindeutig zu – je nachdem, wie sie installiert sind. Bleibt eine Zuordnung unklar, nennt die Vorschau den Grund.",
+     "en": "Google Chrome was shown as outdated but never updated by winget schedules (“nothing to do”): winget offers Chrome twice, once per installer type (MSI and EXE). POCKET KNIFE now maps such programs unambiguously like winget – depending on how they are installed. If a mapping stays unclear, the preview names the reason."
+    }
+   ]
+  },
+  {
    "version": "2.63.1",
    "date": "2026-12-02",
    "items": [

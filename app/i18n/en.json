@@ -6904,5 +6904,6 @@
  "winget upgrade / winget-Cache": "winget upgrade / winget cache",
  "winget-Cache-Paket mit eigenen Schritten": "winget cache package with own steps",
  "„Jetzt ausführen“ bzw. „Auswahl erneut versorgen“ versucht {0} davon sofort – ohne Wartezeit und Fehlversuchsgrenze.": "“Run now” or “Re-serve selected” tries {0} of them at once – without the wait and the limit of failed attempts.",
- "Automatisch aus dem winget-Katalog ({0}) – der Installationsschritt wird bei jeder neuen Version neu erzeugt; eigene Schritte in Vorbereitung und Abschluss bleiben erhalten.": "Automatically from the winget catalog ({0}) – the installation step is created again for every new version; own steps in Preparation and Finalize are kept."
+ "Automatisch aus dem winget-Katalog ({0}) – der Installationsschritt wird bei jeder neuen Version neu erzeugt; eigene Schritte in Vorbereitung und Abschluss bleiben erhalten.": "Automatically from the winget catalog ({0}) – the installation step is created again for every new version; own steps in Preparation and Finalize are kept.",
+ "winget-Zuordnung nicht eindeutig": "winget mapping not unique"
 }
