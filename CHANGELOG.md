@@ -2,6 +2,10 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.63.1 (02.12.2026)
+- **New schedules start without triggers:** a new "winget updates" schedule no longer comes with "every 24 hours" and "Heartbeat" preset - the user chooses the triggers, like for "Distribute packages". Help (de/en)
+- **Self-test:** no preset triggers in the schedule dialog
+
 ## pocketknife-2.63.0 (02.12.2026)
 - **winget update schedules use your own packages:** if the package list has exactly one own package with a winget step (install/update) for a program - e.g. "uninstall first, then winget" -, the schedule now uses it with all its steps instead of a plain `winget upgrade`, without choosing it at the program first. The same for a winget cache package to which you added steps in Preparation or Finalize. Order: update package chosen at the program → exactly one own package → cache package with own steps → standard. Several matching own packages: standard and a note in the preview. Tenant packages and cache-generated packages do not count. New option "Eigene Pakete" in the schedule (on by default)
 - **winget cache:** own steps in Preparation and Finalize of a cache package are kept when a new version arrives - only the installation step is created again (before, every refresh overwrote them)

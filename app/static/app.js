@@ -4936,16 +4936,13 @@ async function scheduleDlg(id, preset = {}) {
   const isNew = !s;
   const kind0 = preset.kind || 'packages';
   s = s ? JSON.parse(JSON.stringify(s)) : { name: '', description: '', enabled: 1, kind: kind0,
-    triggers: kind0 === 'winget' ? [{ type: 'interval', every: 24, unit: 'h', enabled: true, start: '' }, { type: 'heartbeat', enabled: true }] : [],
+    // 2.63.1: no preset triggers - the user chooses them (a schedule without triggers runs only by hand)
+    triggers: [],
     targets: { computers: [], collections: [] }, packages: preset.packages || [],
     winget: { mode: 'all', ids: '', exclude: '', scope: '', own_packages: true },
     window: { enabled: kind0 === 'winget', days: [1, 2, 3, 4, 5], start: '07:00', end: '18:00' },
     options: { stop_on_fail: true, offline: 'wait', skip_successful: true, max_attempts: kind0 === 'winget' ? 0 : 0,
       retry_wait_hours: kind0 === 'winget' ? 24 : 0, renew_after_hours: 0, retry_failed: true }, tenant_id: null };
-  if (isNew && s.triggers[0] && s.triggers[0].type === 'interval') {
-    const d = new Date(); const pad = (n) => String(n).padStart(2, '0');
-    s.triggers[0].start = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:00`;
-  }
   if (isNew && preset.packages && preset.packages.length) s.name = (meta.packages.find((x) => x.id === preset.packages[0]) || {}).name || '';
   const name = h('input', { value: s.name, placeholder: s.kind === 'winget' ? 'z. B. Software aktuell halten' : 'z. B. Office-Grundausstattung' });
   const desc = h('textarea', { rows: 2, value: s.description || '' });

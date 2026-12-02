@@ -12784,6 +12784,14 @@ def _():
             db.ex("DELETE FROM computers WHERE id=?", (c_,))
         db.ex("DELETE FROM tenants WHERE name='Mandant 263'")
 
+@test("2.63.1 new schedules start without preset triggers (also winget updates) - the user chooses them")
+def _():
+    js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "app.js"), encoding="utf-8").read()
+    body = js[js.index("async function scheduleDlg("):]
+    body = body[:body.index("const name = h('input'")]
+    assert "triggers: []," in body and "type: 'interval'" not in body and "type: 'heartbeat'" not in body, "no preset triggers"
+
+
 
 def main():
     ok = 0

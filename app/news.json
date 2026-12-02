@@ -2,6 +2,18 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.63.1",
+   "date": "2026-12-02",
+   "items": [
+    {
+     "kind": "improved",
+     "audience": "admin",
+     "de": "Neue Zeitpläne haben keine voreingestellten Auslöser mehr – auch bei winget-Updates legen Sie selbst fest, wann der Zeitplan läuft (z. B. nur Heartbeat).",
+     "en": "New schedules no longer have preset triggers – for winget updates too you choose yourself when the schedule runs (e.g. only Heartbeat)."
+    }
+   ]
+  },
+  {
    "version": "2.63.0",
    "date": "2026-12-02",
    "items": [
