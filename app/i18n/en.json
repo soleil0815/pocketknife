@@ -6916,5 +6916,15 @@
  "Zusätzliche Dateitypen für den Texteditor": "Additional file types for the text editor",
  "msi, msp, msu, mst, exe, cmd, bat, ps1, psm1, psd1, vbs, reg, zip, 7z, cab, msix, msixbundle, appx, appxbundle, ini, inf, cat, sys, dll, xml, json, txt, cfg, config, conf, lic, cer, crt, iso, wim, dat, bin, ico, png": null,
  "z. B. ovpn, rdp": "e.g. ovpn, rdp",
- "z. B. tpl, rules": "e.g. tpl, rules"
+ "z. B. tpl, rules": "e.g. tpl, rules",
+ "Nur wer das Paket ändern darf, kann die Bruchprüfung ein- oder ausschalten.": "Only someone who may change the package can switch the break check on or off.",
+ "Paket „{0}“: Bruchprüfung eingeschaltet.": "Package “{0}”: break check switched on.",
+ "Paket „{0}“: Bruchprüfung ausgeschaltet.": "Package “{0}”: break check switched off.",
+ "Ab 2.64.0 ist die Bruchprüfung standardmäßig aus.": "From 2.64.0 the break check is off by default.",
+ "Bruchprüfung einschalten? Der jetzige Inhalt der Repository-Dateien gilt dann als richtig. Ändert sich danach eine Datei außerhalb von POCKET KNIFE oder fehlt eine, werden Bereitstellungen dieses Pakets unterbrochen, bis jemand den neuen Stand übernimmt.": "Switch on the break check? The current content of the repository files then counts as correct. If a file is changed outside POCKET KNIFE afterwards or one is missing, deployments of this package are interrupted until someone accepts the new state.",
+ "Bruchprüfung für dieses Paket": "Break check for this package",
+ "Die Bruchprüfung ist für dieses Paket aus – Bereitstellungen laufen mit dem, was gerade im Repository liegt.": "The break check is off for this package – deployments run with what is in the repository right now.",
+ "Einschalten": "Switch on",
+ "Sie wirkt nur bei Paketen, bei denen sie im Paket unter „Repository-Dateien“ eingeschaltet ist – z. B. für besonders wichtige Pakete.": "It only applies to packages where it is switched on in the package under “Repository files” – e.g. for especially important packages.",
+ "Unterbricht Bereitstellungen, wenn Dateien im Repository fehlen oder außerhalb von POCKET KNIFE geändert wurden. Standard: aus.": "Interrupts deployments if files in the repository are missing or were changed outside POCKET KNIFE. Default: off."
 }

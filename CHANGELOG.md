@@ -2,6 +2,13 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.64.0 (03.12.2026)
+- **Break check per package, off by default:** the integrity check of the repository files ("Bruch") only runs for packages where it is switched on - in the package under "Repository-Dateien → Bruchprüfung für dieses Paket", e.g. for especially important packages. Switching it on takes the current content of the files as the confirmed state. All other packages run with what is in the repository and never report a break or stop a deployment. Existing packages are off after the update; their old results are no longer shown (new column `packages.integrity_check`, endpoint `POST /api/packages/{id}/integrity/enable`)
+- Settings card "Bruchprüfung der Pakete": note that the check is off by default
+- **Diagnostic package:** packages with the break check on/off
+- Help (de/en)
+- **Self-test:** default off (no check, no stop, state "off"), switch on adopts the current state and detects changes, switch off again; tests of the check itself switch it on
+
 ## pocketknife-2.63.3 (03.12.2026)
 - **Repository text editor:** `.ovpn` (OpenVPN profiles) and other text types (`.rdp`, `.url`, `.toml`, `.sql`, `.htm/.html`, `.css`, `.xaml`, `.ica`, `.nfo`, `.env`, `.psc1`, `.vpn`) open in the editor. New setting "Zusätzliche Dateitypen für den Texteditor" for further extensions (still only text files up to 2 MB)
 - **Upload file types for OU admins:** the standard types are fixed now and can no longer be deleted by accident - the field "Zusätzliche Dateitypen für OU-Admins" only adds types. Existing settings keep their additional types (the standard ones are removed from the field once)

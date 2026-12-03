@@ -575,6 +575,7 @@ MIGRATIONS = [
     ("deployments", "chain_len", "INTEGER"),
     ("deployments", "chain_stop", "INTEGER"),
     ("packages", "integrity", "TEXT"),  # 2.26: result of the integrity check (JSON: state, issues, at)
+    ("packages", "integrity_check", "INTEGER DEFAULT 0"),  # 2.64.0: break check only for packages switched on
     ("packages", "ident_at", "TEXT"),   # 2.27: fingerprint for the duplicate lock last computed
     ("tenants", "allow_scripts", "INTEGER DEFAULT 0"),  # 2.29.1
     ("tenants", "collection_ids", "TEXT"),

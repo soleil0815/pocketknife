@@ -490,6 +490,7 @@ ROUTES = {
     ("POST", "/api/packages/{pid}/duplicate"): _p_pkg,                 # handler: copy into the own tenant, only with permission
     ("POST", "/api/packages/{pid}/integrity/check"): _p_pkg,        # handler: details only for own tenant folders
     ("POST", "/api/packages/{pid}/integrity/accept"): _p_pkg_edit,  # handler: only files in own tenant folders
+    ("POST", "/api/packages/{pid}/integrity/enable"): _p_pkg_edit,  # 2.64.0: switch the break check of an own package
     ("DELETE", "/api/packages/{pid}"): _p_pkg_edit,
     ("POST", "/api/packages/preview"): OPEN,
     ("GET", "/api/repository"): _p_repo,

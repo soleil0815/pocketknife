@@ -54,6 +54,9 @@ async def lifespan(_app):
             db.ex("PRAGMA wal_checkpoint(TRUNCATE)")
     except Exception as e:  # noqa: BLE001
         pklog.warn("system", f"Zusatzdaten nicht bereinigt: {e}")
+    # 2.64.0: break check only for packages switched on - old results of the others are not shown any more
+    db.ex("""UPDATE packages SET integrity='{"state": "off", "issues": [], "total": 0}'
+             WHERE COALESCE(integrity_check, 0) = 0 AND COALESCE(json_extract(integrity, '$.state'), '') NOT IN ('', 'off')""")
     if not db.val("SELECT value FROM settings WHERE key='upload_types_2633'"):
         # 2.63.3: the standard upload types are fixed now - the setting keeps only the additional ones
         db.ex("INSERT OR REPLACE INTO settings(key, value) VALUES('upload_types_2633', '1')")
@@ -2360,6 +2363,7 @@ def _pkg_out(r, stats=None, names=None):
     p["run_as_label"] = steps.pkg_run_as_label(p["run_as"])
     p["tenant_name"] = (names or {}).get(p.get("tenant_id"))
     p["ou_edit"] = 1 if r.get("ou_edit") else 0  # 2.30: OU admins of the tenant may change
+    p["integrity_check"] = 1 if r.get("integrity_check") else 0  # 2.64.0: break check switched on
     # Windows notification on the client: same rule as toast.classify (checkbox in the package list)
     from . import toast
     mode = p.get("notify_user") or ""
@@ -2469,6 +2473,28 @@ def api_package_integrity_check(pid: int, user=U):
         raise HTTPException(429, "Gerade eben geprüft – bitte einige Sekunden warten.")
     res = integrity.check_package(pid, live=True, who=user["username"])
     return integrity.scope_view(res, _ou_prefixes(user))
+
+
+@app.post("/api/packages/{pid}/integrity/enable")
+def api_package_integrity_enable(pid: int, data: dict = Body(...), user=U):
+    """2.64.0: switch the break check of a package on/off. On: the current content counts as the confirmed state."""
+    r = access.need_package(user, pid)
+    if not access.can_edit_package(user, r):
+        raise HTTPException(403, "Nur wer das Paket ändern darf, kann die Bruchprüfung ein- oder ausschalten.")
+    on = bool(data.get("on"))
+    db.ex("UPDATE packages SET integrity_check=? WHERE id=?", (1 if on else 0, pid))
+    if on:
+        try:
+            integrity.accept(deploy.row_to_package(r), user["username"], _ou_prefixes(user), pid=pid)
+        except (remote.RemoteError, OSError) as e:
+            db.ex("UPDATE packages SET integrity_check=0 WHERE id=?", (pid,))
+            _err(_repo_err(user, e))
+    res = integrity.check_package(pid, live=True, who=user["username"])
+    if on:
+        pklog.info("deploy", f"Paket „{r['name']}“: Bruchprüfung eingeschaltet.", user=user["username"])
+    else:
+        pklog.info("deploy", f"Paket „{r['name']}“: Bruchprüfung ausgeschaltet.", user=user["username"])
+    return {"on": on, "integrity": integrity.scope_view(res, _ou_prefixes(user))}
 
 
 @app.post("/api/packages/{pid}/integrity/accept")
