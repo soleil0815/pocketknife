@@ -2,6 +2,14 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.63.3 (03.12.2026)
+- **Repository text editor:** `.ovpn` (OpenVPN profiles) and other text types (`.rdp`, `.url`, `.toml`, `.sql`, `.htm/.html`, `.css`, `.xaml`, `.ica`, `.nfo`, `.env`, `.psc1`, `.vpn`) open in the editor. New setting "Zusätzliche Dateitypen für den Texteditor" for further extensions (still only text files up to 2 MB)
+- **Upload file types for OU admins:** the standard types are fixed now and can no longer be deleted by accident - the field "Zusätzliche Dateitypen für OU-Admins" only adds types. Existing settings keep their additional types (the standard ones are removed from the field once)
+- **Fixed - "wird noch benutzt" for a file nobody uses:** a file that only lies in a folder a package copies (no step names it) could not be deleted. POCKET KNIFE now names the package, asks and deletes it after "Trotzdem löschen" - without a break for the package. The installation file, a file a step names, the folder itself and files of planned/running deployments stay blocked; OU admins never for packages of other scopes
+- **Diagnostic package:** files deleted from package folders after asking, number of additional file types
+- Help (de/en)
+- **Self-test:** .ovpn and additional types in the editor, fixed standard upload types, delete in a package folder with question, no break, blocked cases
+
 ## pocketknife-2.63.2 (02.12.2026)
 - **Fixed - Google Chrome was shown as outdated but never updated by a winget schedule:** the winget catalog offers Chrome twice, once per installer type (`Google.Chrome` = MSI, `Google.Chrome.EXE` = EXE), with the same name. The mapping counted this as ambiguous, so the inventory showed Chrome as outdated while schedules skipped it silently ("nothing to do"). Packages that only differ by an installer type suffix (`.EXE`, `.MSI`) are now one program: the ID is chosen like winget does by how it is installed (uninstall key is a product code GUID -> MSI package, otherwise the EXE package) and the mapping is reliable. Existing assignments are corrected once after the update
 - **Preview / empty run:** an outdated program whose winget mapping is still not unique is now named with the reason "winget-Zuordnung nicht eindeutig" instead of being left out silently

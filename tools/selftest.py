@@ -12863,6 +12863,94 @@ def _():
             open(ip, "wb").write(old_idx)
         winget.load()
 
+@test("2.63.3 repository: .ovpn and other text types open in the editor, additional types in an own field (standard types fixed); a file that only lies in a package folder can be deleted after asking, without a break")
+def _():
+    import tempfile as _tf
+    from app import deploy, integrity, remote, repoedit, repofiles
+    from app import main as _m
+    from fastapi import HTTPException
+    admin = {"username": "haupt", "scope": None}
+    root = _tf.mkdtemp(prefix="pk-2633-", dir=TMP)
+
+    def w(rel, data):
+        f = os.path.join(root, *rel.split("\\"))
+        os.makedirs(os.path.dirname(f), exist_ok=True)
+        open(f, "wb").write(data)
+    w("VPN\\firma.ovpn", b"client\r\nremote vpn.firma.local 1194\r\n")
+    w("VPN\\regeln.tpl", b"a=1\n")
+    w("App\\setup.exe", b"MZ" + b"x" * 50)
+    w("App\\alt.txt", b"nicht mehr gebraucht")
+    w("App\\Unter\\rest.dat", b"r")
+    old_repo, old_up, old_ed = db.setting("repo_path"), db.setting_raw("repo_upload_types"), db.setting_raw("repo_edit_types")
+    db.set_setting("repo_path", root)
+    remote.repo_cache_clear()
+    pid = None
+    try:
+        # editor: .ovpn is a text type now; additional types from the own field
+        d = repoedit.read(admin, "VPN\\firma.ovpn")
+        assert d["text"].startswith("client\n") and d["newline"] == "crlf"
+        repoedit.save(admin, "VPN\\firma.ovpn", d["text"] + "verb 3\n", d["sha256"])
+        assert b"verb 3\r\n" in open(os.path.join(root, "VPN", "firma.ovpn"), "rb").read()
+        try:
+            repoedit.read(admin, "VPN\\regeln.tpl")
+            raise AssertionError("tpl is not a standard text type")
+        except repofiles.RepoError:
+            pass
+        _m.api_settings_save({"repo_edit_types": "tpl, ovpn, .rules"}, user=admin)
+        assert set(repofiles.extra_types("repo_edit_types")) == {"tpl", "rules"}, "standard types are not stored as additional ones"
+        assert repoedit.read(admin, "VPN\\regeln.tpl")["text"] == "a=1\n"
+        info = _m.api_repository_info(user=admin)
+        assert "tpl" in info["text_types"] and "ovpn" in info["text_types"] and "ps1" in info["text_types"]
+        # upload types for OU admins: standard types fixed, the field only adds
+        db.set_setting("repo_upload_types", "ovpn")
+        ou = {"username": "ou", "scope": [1]}
+        assert repofiles._ext_ok(ou, "a.msi") and repofiles._ext_ok(ou, "b.ovpn") and not repofiles._ext_ok(ou, "c.tpl")
+        assert "msi" in repofiles.upload_types() and "ovpn" in repofiles.upload_types()
+        # a package copies the folder "App" (main file setup.exe)
+        v = _m._pkg_values({"name": "Ordner-Paket 2633", "steps": {"main": [{"type": "install", "source": "file", "folder": "App",
+                                                                          "install_file": "setup.exe", "install_type": "exe"}]}}, user=admin)
+        cols = deploy.PKG_FIELDS + ["created_at", "updated_at"]
+        pid = db.ex(f"INSERT INTO packages({', '.join(cols)}) VALUES({', '.join('?' * len(cols))})",
+                    tuple(v[k] for k in deploy.PKG_FIELDS) + (util.now(), util.now()))
+        assert integrity.check_package(pid, queue_new=True)["state"] == "ok"
+        integrity.process_queue(seconds=30)
+        assert db.val("SELECT 1 FROM repo_baseline WHERE path='app\\alt.txt'")
+        # the main file and the folder itself stay blocked, without a question
+        for bad in ("App\\setup.exe", "App"):
+            try:
+                repofiles.delete(admin, [bad], force=True)
+                raise AssertionError(f"must stay blocked: {bad}")
+            except repofiles.Blocked as e:
+                assert not e.info.get("confirm"), (bad, e.info)
+        # an extra file in the folder: ask first, then delete - no "missing file" for the package
+        try:
+            repofiles.delete(admin, ["App\\alt.txt"])
+            raise AssertionError("must ask first")
+        except repofiles.Blocked as e:
+            assert e.info["confirm"] is True and e.info["used_by"] == ["Paket „Ordner-Paket 2633“"] and "mitkopiert" in str(e), e.info
+        try:
+            _m.api_repository_delete({"items": ["App\\alt.txt"]}, user=admin)
+            raise AssertionError("409 expected")
+        except HTTPException as e:
+            assert e.status_code == 409 and e.detail["confirm"] is True, e.detail
+        n0 = repofiles.STATS["deleted_in_folder"]
+        assert _m.api_repository_delete({"items": ["App\\alt.txt", "App\\Unter"], "force": True}, user=admin)["deleted"] == ["App\\alt.txt", "App\\Unter"]
+        assert not os.path.exists(os.path.join(root, "App", "alt.txt")) and repofiles.STATS["deleted_in_folder"] == n0 + 2
+        assert not db.val("SELECT 1 FROM repo_baseline WHERE path='app\\alt.txt' OR path LIKE 'app\\unter\\%'")
+        assert integrity.check_package(pid)["state"] != "broken"
+        # OU admin: never for packages of other scopes
+        assert repofiles._only_in_folder(ou, "App\\x.txt", repofiles.usage("App\\x.txt")) is False
+        js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "app.js"), encoding="utf-8").read()
+        assert "force: true" in js and "repo_edit_types" in js and "Zusätzliche Dateitypen für OU-Admins" in js
+    finally:
+        if pid:
+            db.ex("DELETE FROM packages WHERE id=?", (pid,))
+        db.ex("DELETE FROM repo_edits")
+        db.set_setting("repo_path", old_repo or "")
+        db.set_setting("repo_upload_types", old_up)
+        db.set_setting("repo_edit_types", old_ed)
+        remote.repo_cache_clear()
+
 
 
 def main():

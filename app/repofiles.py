@@ -833,33 +833,84 @@ def move_into(user, items, dest, dry_run=True, create_dest=False):
     return res
 
 
-def delete(user, items):
+def _only_in_folder(user, rel, hits):
+    """2.63.3: True if every hit is a package whose step copies a whole FOLDER this entry merely lies in (the entry is
+    not a file a step names, not the folder itself) - deleting it is possible after asking. Never for running or
+    planned deployments, settings, tenants or (OU admin) packages of other scopes."""
+    k = key(rel)
+    mine = set(access.tenant_ids(user) or []) if access.scoped(user) else None
+    for r, kind, _main, _sid, owner in hits:
+        rk = key(r)
+        if owner[0] != "pkg" or kind not in ("dir", "auto") or rk == k or not k.startswith(rk + "\\"):
+            return False
+        if mine is not None and owner[3] not in mine:
+            return False
+    return bool(hits)
+
+
+def delete(user, items, force=False):
+    """force (2.63.3): also delete entries that only lie inside a folder a package copies (after the user confirmed)."""
     out = []
     with _write_lock:
         refs = all_refs()
+        soft: dict = {}
         for it in items:
             rel = need_scope(user, it, own_root_ok=False)
             hits = usage(rel, refs)
-            if hits:
+            if hits and _only_in_folder(user, rel, hits):
+                soft[rel] = hits
+            elif hits:
                 raise Blocked(f"„{rel}“ wird noch benutzt – Löschen nicht möglich: {usage_summary(hits)}.",
                               {"used_by": sorted({_owner_text(h[4]) for h in hits})})
+        if soft and not force:
+            allhits = [h for v in soft.values() for h in v]
+            raise Blocked(f"{', '.join('„' + r + '“' for r in list(soft)[:5])} liegt im Ordner von {usage_summary(allhits, 4)}. "
+                          "Kein Schritt nennt diese Datei, der Ordner wird aber beim Verteilen ganz mitkopiert.",
+                          {"used_by": sorted({_owner_text(h[4]) for h in allhits}), "confirm": True,
+                           "paths": list(soft)})
+        pids: set = set()
         for it in items:
             rel = need_scope(user, it, own_root_ok=False)
             if remote.repo_delete(rel):
                 db.ex("DELETE FROM repo_hash WHERE path=? OR (path >= ? AND path < ?)", (rel.lower(), rel.lower() + "\\", rel.lower() + "]"))
                 remote.repo_cache_apply("remove", rel)
-                _log(user, f"Repository: „{rel}“ gelöscht.", tenant_of_path(rel))
+                if rel in soft:
+                    # deliberate change of the package folder: no "missing file" for the integrity check
+                    from . import integrity
+                    k = integrity.key(rel)
+                    db.ex("DELETE FROM repo_baseline WHERE path=? OR (path >= ? AND path < ?)", (k, k + "\\", k + "]"))
+                    pids |= {h[4][1] for h in soft[rel]}
+                    STATS["deleted_in_folder"] += 1
+                if rel in soft:
+                    _log(user, f"Repository: „{rel}“ gelöscht (lag im Ordner von {usage_summary(soft[rel], 4)}).", tenant_of_path(rel))
+                else:
+                    _log(user, f"Repository: „{rel}“ gelöscht.", tenant_of_path(rel))
                 out.append(rel)
+        if pids:
+            from . import repoedit
+            repoedit._after(sorted(pids))
     return {"deleted": out}
 
 
 # --- Upload --------------------------------------------------------------------------------------------------------
+# 2.63.3: file types OU admins may always upload - fixed; the setting "repo_upload_types" only ADDS types
+UPLOAD_TYPES = ("msi,msp,msu,mst,exe,cmd,bat,ps1,psm1,psd1,vbs,reg,zip,7z,cab,msix,msixbundle,appx,appxbundle,"
+                "ini,inf,cat,sys,dll,xml,json,txt,cfg,config,conf,lic,cer,crt,iso,wim,dat,bin,ico,png").split(",")
+
+
+def extra_types(setting):
+    return [x.strip().lower().lstrip(".") for x in str(db.setting(setting) or "").split(",") if x.strip()]
+
+
+def upload_types():
+    return list(dict.fromkeys(UPLOAD_TYPES + extra_types("repo_upload_types")))
+
+
 def _ext_ok(user, name):
     if not access.scoped(user):
         return True
-    allowed = {x.strip().lower().lstrip(".") for x in str(db.setting("repo_upload_types") or "").split(",") if x.strip()}
     ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
-    return ext in allowed
+    return ext in set(upload_types())
 
 
 def quota_bytes(tid):
@@ -912,7 +963,7 @@ def cleanup_uploads():
 
 
 # 2.50.2: replacing a file that packages use (upload with "Ersetzen"): counts for the diagnostic package
-STATS = {"replaced_in_use": 0, "replaced_packages": 0}
+STATS = {"replaced_in_use": 0, "replaced_packages": 0, "deleted_in_folder": 0}
 
 
 def upload_start(user, folder, name, size, overwrite=False, allow_dup=False, replace_used=False):
@@ -932,7 +983,7 @@ def upload_start(user, folder, name, size, overwrite=False, allow_dup=False, rep
     if mx and size > mx:
         raise RepoError(f"„{name}“ ist zu groß ({size // 1048576} MB, höchstens {mx // 1048576} MB – Einstellungen › Repository).")
     if not _ext_ok(user, name):
-        raise RepoError(f"Dateityp von „{name}“ ist für Mandanten nicht freigegeben (erlaubt: {db.setting('repo_upload_types')}).")
+        raise RepoError(f"Dateityp von „{name}“ ist für Mandanten nicht freigegeben (erlaubt: {', '.join(upload_types())}).")
     if folder and remote.repo_stat(folder) != "dir":
         raise RepoError(f"Ordner „{folder}“ gibt es nicht (mehr).")
     username = user["username"]

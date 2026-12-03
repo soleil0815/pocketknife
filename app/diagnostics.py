@@ -736,7 +736,11 @@ def _repo_edits(since):
     from . import repoedit, repofiles
     # 2.50.2: uploads that replaced a file packages use (since the start of the service)
     return {**repoedit.stats(since), "uploads_replaced_in_use": repofiles.STATS["replaced_in_use"],
-            "uploads_replaced_packages": repofiles.STATS["replaced_packages"]}
+            "uploads_replaced_packages": repofiles.STATS["replaced_packages"],
+            # 2.63.3: files deleted from a package folder after asking; additional file types (counts only)
+            "deleted_in_package_folder": repofiles.STATS["deleted_in_folder"],
+            "extra_upload_types": len(repofiles.extra_types("repo_upload_types")),
+            "extra_edit_types": len(repofiles.extra_types("repo_edit_types"))}
 
 
 def _chains(since):
@@ -985,6 +989,7 @@ Dateien
                        Ketten (mehrere Pakete nacheinander: Anzahl, übersprungene Ziele, wartende Ziele),
                        Änderungen im Texteditor des Repositorys (Anzahl, Dateien, Kodierung – nie Inhalte),
                        per Hochladen ersetzte benutzte Dateien (Anzahl, betroffene Pakete),
+                       nach Rückfrage gelöschte Dateien aus Paketordnern, Anzahl zusätzlicher Dateitypen,
                        Hinweise zu eigenem PowerShell-Code (Prüfungen, Funde je Art inkl.
                        Select-Object -First – nie der Code),
                        abgestürzte Programme in Schritten/Tools (Anzahl, davon „Fenster als SYSTEM“,
