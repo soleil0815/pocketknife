@@ -321,6 +321,62 @@ def _smb_session(server, user, password):
             raise RemoteError(f"SMB-Verbindung zu {server}: " + (guard.explain(str(e2))[0] or str(e2)))
 
 
+# 2.64.1: the file server ended the SMB session (Kerberos ticket of the session expired, server-side logoff) -
+# Windows logs on again silently, smbprotocol does not (and does not even know the code 0xC000035C)
+SESSION_GONE = (0xC000035C, 0xC0000203)  # STATUS_NETWORK_SESSION_EXPIRED, STATUS_USER_SESSION_DELETED
+STATS = {"smb_session_renewed": 0}
+
+
+def session_gone(e):
+    st = getattr(e, "ntstatus", None)
+    if st is None:
+        st = getattr(e, "status", None)
+    if isinstance(st, int) and st in SESSION_GONE:
+        return True
+    t = str(e).lower()
+    return any(f"0x{x:08x}" in t for x in SESSION_GONE) or "session_expired" in t or "session_deleted" in t
+
+
+def drop_session(server):
+    import smbclient
+    try:
+        smbclient.delete_session(server)
+    except Exception:
+        pass
+    _smb_used.pop((server or "").lower(), None)
+
+
+def _renew_on_expiry(fn):
+    """Repository functions: if the file server ended the SMB session, discard it and try ONCE more with a new logon
+    (the failed request was not carried out - also safe for writing). Never a loop, never on logon errors."""
+    import functools
+
+    @functools.wraps(fn)
+    def run(*a, **kw):
+        try:
+            return fn(*a, **kw)
+        except Exception as e:
+            if not session_gone(e):
+                raise
+            # the server whose session ended is in the path of the error (repository or client), else the repository
+            m = re.search(r"\\\\([^\\'\"\s]+)\\", str(e))
+            server = m.group(1) if m else None
+            if not server:
+                try:
+                    root = repo_root()
+                except RemoteError:
+                    raise e
+                if not _is_unc(root):
+                    raise
+                server = _repo_server(root)
+            from . import pklog
+            pklog.info("system", f"SMB-Sitzung zu {server} vom Dateiserver beendet (abgelaufen) – POCKET KNIFE meldet sich neu an.")
+            drop_session(server)
+            STATS["smb_session_renewed"] += 1
+            return fn(*a, **kw)
+    return run
+
+
 def _session_info(sess):
     info = {}
     try:
@@ -355,6 +411,7 @@ def repo_join(root, rel):
     return os.path.join(root, *parts) if parts else root
 
 
+@_renew_on_expiry
 def repo_list(rel=""):
     """Lists folders and files of a repository path."""
     root = repo_root()
@@ -645,9 +702,12 @@ def _smb_call(fn, *a):
     except _smb_errors() as e:
         if _not_found(e):
             raise FileNotFoundError(str(e))
+        if session_gone(e):
+            raise RemoteError(f"Repository: SMB-Sitzung vom Dateiserver beendet (abgelaufen, 0xC000035C) – {e}")
         raise RemoteError(f"Repository: {e}")
 
 
+@_renew_on_expiry
 def repo_mkdir(rel):
     """Create a folder (also several levels); already existing is not an error."""
     parts = [x for x in (rel or "").replace("/", "\\").split("\\") if x]
@@ -667,6 +727,7 @@ def repo_mkdir(rel):
             os.mkdir(path)
 
 
+@_renew_on_expiry
 def repo_rename(src, dst):
     """Move/rename a file or folder (within the repository). The target must not exist yet."""
     if repo_stat(dst) is not None and src.lower() != dst.lower():  # only changing upper/lower case is allowed
@@ -682,6 +743,7 @@ def repo_rename(src, dst):
         os.rename(a, b)
 
 
+@_renew_on_expiry
 def repo_delete(rel):
     """Delete a file or folder (with contents). Links are only removed, never their target."""
     kind = repo_stat(rel)
@@ -726,6 +788,7 @@ def _smb_rmtree(path):
     _smb_call(smbclient.rmdir, path)
 
 
+@_renew_on_expiry
 def repo_write_at(rel, offset, data):
     """Write a chunk at exactly this position (upload): a previously half-written chunk is overwritten instead of
     having data appended behind it."""
@@ -740,6 +803,7 @@ def repo_write_at(rel, offset, data):
         fh.write(data)
 
 
+@_renew_on_expiry
 def repo_open_write(rel, mode="ab"):
     """Open a file for writing (mode "wb" or "ab") - for the chunked upload."""
     path, unc = _repo_target(rel)
@@ -836,6 +900,7 @@ def repo_index_files():
     return files, dirs
 
 
+@_renew_on_expiry
 def repo_fstat(rel):
     """(size, mtime) of a file in the repository - None if it does not exist (or is a folder).
     Errors accessing the repository itself (not reachable, logon) are passed on."""
@@ -861,6 +926,7 @@ def repo_fstat(rel):
     return int(st.st_size), int(st.st_mtime or 0)
 
 
+@_renew_on_expiry
 def repo_tree(rel, max_files=50000):
     """All files under a repository folder: [(path, size, mtime)] - None if the folder does not exist.
     Links are not followed; unreadable subfolders abort (better "not checkable" than a false
@@ -884,6 +950,7 @@ def repo_tree(rel, max_files=50000):
     return out
 
 
+@_renew_on_expiry
 def repo_sha256(rel, mbps=None, deadline=None, cancel=None):
     """SHA-256 of a repository file, read in chunks (no RAM needed). mbps: at most this many MB/s
     (limit the load on the file server). Returns None if deadline (time.time()) or cancel() takes effect."""
@@ -1037,6 +1104,7 @@ def _not_found(e):
         or "No such file" in s
 
 
+@_renew_on_expiry
 def repo_stat(rel):
     """'dir', 'file' or None (does not exist) for a path in the repository. If the repository itself is not reachable
     (share gone, logon, timeout, local folder missing), RemoteError is raised - never "does not exist"
@@ -1060,6 +1128,7 @@ def repo_stat(rel):
     return "dir" if os.path.isdir(path) else ("file" if os.path.isfile(path) else None)
 
 
+@_renew_on_expiry
 def repo_open_rel(rel):
     """Opens a file from the repository for reading (e.g. for MSI detection)."""
     root = repo_root()
@@ -1069,6 +1138,7 @@ def repo_open_rel(rel):
     return _repo_open(path)
 
 
+@_renew_on_expiry
 def copy_package(folder, host, name, single_file=None):
     """Copies a package folder (or just one file from it) from the repository to
     \\\\host\\ADMIN$\\Temp\\PocketKnife\\name."""

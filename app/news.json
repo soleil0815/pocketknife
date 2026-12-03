@@ -2,6 +2,18 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.64.1",
+   "date": "2026-12-03",
+   "items": [
+    {
+     "kind": "fixed",
+     "audience": "admin",
+     "de": "Das Repository war kurz nicht erreichbar („Unknown NtStatus … 0xc000035c“), wenn der Dateiserver die SMB-Sitzung wegen eines abgelaufenen Kerberos-Tickets beendet hatte. POCKET KNIFE meldet sich jetzt wie Windows einfach neu an und wiederholt den Zugriff.",
+     "en": "The repository was briefly unreachable (“Unknown NtStatus … 0xc000035c”) when the file server had ended the SMB session because of an expired Kerberos ticket. POCKET KNIFE now simply logs on again like Windows and repeats the access."
+    }
+   ]
+  },
+  {
    "version": "2.64.0",
    "date": "2026-12-03",
    "items": [

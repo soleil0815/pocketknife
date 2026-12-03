@@ -13026,6 +13026,47 @@ def _():
         db.set_setting("repo_path", old_repo or "")
         remote.repo_cache_clear()
 
+@test("2.64.1 SMB session ended by the file server (0xC000035C STATUS_NETWORK_SESSION_EXPIRED, unknown to smbprotocol): drop the session, log on again, try once more - no loop, other errors unchanged")
+def _():
+    from app import remote
+    from smbprotocol.exceptions import SMBOSError
+    e = SMBOSError(0xC000035C, "\\\\BOS\\Packages")
+    assert "0xc000035c" in str(e).lower() and remote.session_gone(e)
+    assert remote.session_gone(remote.RemoteError("Repository: " + str(e)))
+    assert remote.session_gone(SMBOSError(0xC0000203, "\\\\fs01\\PAKETE"))
+    assert not remote.session_gone(SMBOSError(0xC0000022, "\\\\fs01\\PAKETE")) and not remote.session_gone(OSError("x"))
+    dropped, calls = [], []
+    old_drop = remote.drop_session
+    remote.drop_session = lambda server: dropped.append(server)
+    try:
+        def flaky():
+            calls.append(1)
+            if len(calls) == 1:
+                raise SMBOSError(0xC000035C, "\\\\BOS\\Packages")
+            return "ok"
+        n0 = remote.STATS["smb_session_renewed"]
+        assert remote._renew_on_expiry(flaky)() == "ok" and len(calls) == 2 and dropped == ["BOS"]
+        assert remote.STATS["smb_session_renewed"] == n0 + 1
+        # expires again right away: no loop, the error comes through
+        calls.clear()
+        def always():
+            calls.append(1)
+            raise SMBOSError(0xC000035C, "\\\\BOS\\Packages")
+        must_fail(remote._renew_on_expiry(always), contains="0xc000035c")
+        assert len(calls) == 2
+        # other errors: no retry
+        calls.clear()
+        def denied():
+            calls.append(1)
+            raise SMBOSError(0xC0000022, "\\\\BOS\\Packages")
+        must_fail(remote._renew_on_expiry(denied))
+        assert len(calls) == 1
+    finally:
+        remote.drop_session = old_drop
+    for fn in ("repo_list", "repo_stat", "repo_fstat", "repo_open_rel", "repo_tree", "repo_sha256", "repo_mkdir", "repo_rename",
+               "repo_delete", "repo_write_at", "repo_open_write", "copy_package"):
+        assert hasattr(getattr(remote, fn), "__wrapped__"), f"{fn} renews an ended session"
+
 
 
 def main():

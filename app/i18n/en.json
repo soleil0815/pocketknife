@@ -6926,5 +6926,7 @@
  "Die Bruchprüfung ist für dieses Paket aus – Bereitstellungen laufen mit dem, was gerade im Repository liegt.": "The break check is off for this package – deployments run with what is in the repository right now.",
  "Einschalten": "Switch on",
  "Sie wirkt nur bei Paketen, bei denen sie im Paket unter „Repository-Dateien“ eingeschaltet ist – z. B. für besonders wichtige Pakete.": "It only applies to packages where it is switched on in the package under “Repository files” – e.g. for especially important packages.",
- "Unterbricht Bereitstellungen, wenn Dateien im Repository fehlen oder außerhalb von POCKET KNIFE geändert wurden. Standard: aus.": "Interrupts deployments if files in the repository are missing or were changed outside POCKET KNIFE. Default: off."
+ "Unterbricht Bereitstellungen, wenn Dateien im Repository fehlen oder außerhalb von POCKET KNIFE geändert wurden. Standard: aus.": "Interrupts deployments if files in the repository are missing or were changed outside POCKET KNIFE. Default: off.",
+ "SMB-Sitzung zu {0} vom Dateiserver beendet (abgelaufen) – POCKET KNIFE meldet sich neu an.": "SMB session to {0} ended by the file server (expired) – POCKET KNIFE logs on again.",
+ "Repository: SMB-Sitzung vom Dateiserver beendet (abgelaufen, 0xC000035C) – {0}": "Repository: SMB session ended by the file server (expired, 0xC000035C) – {0}"
 }

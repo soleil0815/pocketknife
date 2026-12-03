@@ -2,6 +2,12 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.64.1 (03.12.2026)
+- **Fixed - repository briefly unreachable with "Unknown NtStatus ... 0xc000035c":** the file server (here a Synology/Samba) ended the SMB session because its Kerberos ticket expired (`STATUS_NETWORK_SESSION_EXPIRED`, a code smbprotocol does not know). Windows logs on again silently; POCKET KNIFE kept using the dead session until the server dropped the connection. Repository functions (list, stat, read, write, rename, delete, copy to the client) now discard the session, log on again and retry once (also on `STATUS_USER_SESSION_DELETED`); never a loop, other errors unchanged. Logged as "SMB-Sitzung … beendet (abgelaufen)"
+- **Diagnostic package:** number of renewed SMB sessions since the start
+- Help (de/en): troubleshooting row
+- **Self-test:** detection (also as text), one retry with a new session on the server from the error path, no loop, no retry for other errors, all repository functions covered
+
 ## pocketknife-2.64.0 (03.12.2026)
 - **Break check per package, off by default:** the integrity check of the repository files ("Bruch") only runs for packages where it is switched on - in the package under "Repository-Dateien → Bruchprüfung für dieses Paket", e.g. for especially important packages. Switching it on takes the current content of the files as the confirmed state. All other packages run with what is in the repository and never report a break or stop a deployment. Existing packages are off after the update; their old results are no longer shown (new column `packages.integrity_check`, endpoint `POST /api/packages/{id}/integrity/enable`)
 - Settings card "Bruchprüfung der Pakete": note that the check is off by default
