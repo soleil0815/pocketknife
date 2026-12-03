@@ -679,6 +679,11 @@ def _inuse(since):
         # 2.64.0: break check only for packages switched on
         "packages_break_check_on": db.val("SELECT COUNT(*) FROM packages WHERE COALESCE(integrity_check, 0) = 1", default=0),
         "packages_break_check_off": db.val("SELECT COUNT(*) FROM packages WHERE COALESCE(integrity_check, 0) = 0", default=0),
+        # 2.65.0: switches in the overviews - notification per package, exceptions of the up-to-date check (on/off)
+        "packages_notify_on": db.val("SELECT COUNT(*) FROM packages WHERE notify_user='on'", default=0),
+        "packages_notify_off": db.val("SELECT COUNT(*) FROM packages WHERE notify_user='off'", default=0),
+        "exclusions_active": db.val("SELECT COUNT(*) FROM update_exclusions WHERE COALESCE(disabled, 0) = 0", default=0),
+        "exclusions_disabled": db.val("SELECT COUNT(*) FROM update_exclusions WHERE COALESCE(disabled, 0) = 1", default=0),
         "schedules_without_lock": db.val("SELECT COUNT(*) FROM schedules WHERE json_extract(options, '$.in_use_wait')=0",
                                          default=0),
     }
@@ -997,6 +1002,7 @@ Dateien
                        nach Rückfrage gelöschte Dateien aus Paketordnern, Anzahl zusätzlicher Dateitypen,
                        Pakete mit ein- bzw. ausgeschalteter Bruchprüfung,
                        vom Dateiserver beendete und erneuerte SMB-Sitzungen,
+                       Pakete mit Benachrichtigung immer/nie, ein- und ausgeschaltete Ausnahmen,
                        Hinweise zu eigenem PowerShell-Code (Prüfungen, Funde je Art inkl.
                        Select-Object -First – nie der Code),
                        abgestürzte Programme in Schritten/Tools (Anzahl, davon „Fenster als SYSTEM“,

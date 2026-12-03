@@ -2,6 +2,15 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.65.0 (03.12.2026)
+- **On/off switches in the overviews:** one click instead of opening the package or a dialog
+  - package list and winget cache: "Benachrichtigung" (Windows notification on the client). If the wanted state equals what the settings give, the package goes back to "wie in den Einstellungen" (`POST /api/packages/{id}/notify`, OU admins for their own packages)
+  - Software: "Updates" (off = exception of the up-to-date check for exactly this program name, a switched-off one is reused; programs covered by a wildcard/publisher/winget-ID exception stay off and the switch names that exception) and "winget-Cache" (add, or remove after a question)
+  - Software → Ausnahmen …: "Aktiv" - switch an exception off without deleting it (new column `update_exclusions.disabled`; switched-off exceptions do not apply)
+- **Diagnostic package:** packages with notification always/never, active and switched-off exceptions
+- Help (de/en)
+- **Self-test:** notification on/off and back to the settings, cache list state, updates switch with exact-name exception (no duplicates, reuse), wildcard exception stays, exception on/off, UI strings and switch style
+
 ## pocketknife-2.64.2 (03.12.2026)
 - **Fixed - with the break check off (2.64.0) a missing file was not noticed any more:** POCKET KNIFE again always checks, like PDQ, that every file and folder a package names (installation file, copied folder, source of a file copy) is still in the repository - in the 5-minute check, when saving and directly before every run. Missing → yellow mark "Dateien im Repository fehlen – Bereitstellungen starten nicht", the list shows what is missing, the run does not start, the log and the alert "Bruch im Repository" say so once. Size, date and content are not compared (that stays the optional break check per package). "Datei suchen …" finds moved files
 - The one-time reset of old break results (2.64.0) runs only once now, so it does not hide missing files after a restart

@@ -3067,7 +3067,7 @@ def _():
     finally:
         db.set_setting("toast_enabled", old if old is not None else 1)
     js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "app.js"), encoding="utf-8").read()
-    assert "notify_effective ? h('span', { style: { color: 'var(--ok)'" in js
+    assert "swToggle(r.notify_effective," in js  # 2.65.0: a switch instead of the green checkmark
 
 
 @test("2.26 Integrity check: record the state, detect changed/missing/new files, interrupt the run, accept the new state, full check, OU view")
@@ -13126,6 +13126,78 @@ def _():
             db.ex("DELETE FROM packages WHERE id=?", (pid,))
         db.set_setting("repo_path", old_repo or "")
         remote.repo_cache_clear()
+
+@test("2.65.0 switches in the overviews: notification per package (package list, winget cache), updates on/off per program (exception for exactly this name), winget cache per program, exception on/off")
+def _():
+    from app import main as _m, winget, deploy
+    admin = {"username": "haupt", "scope": None}
+    made_p, made_c, made_w = [], [], []
+    old_toast = db.setting("toast_enabled")
+    try:
+        db.set_setting("toast_enabled", 1)
+        v = _m._pkg_values({"name": "Hinweis 265", "steps": {"main": [{"type": "install", "source": "winget", "winget_id": "Test.Hinweis265",
+                                                                     "winget_action": "install"}]}}, user=admin)
+        cols = deploy.PKG_FIELDS + ["created_at", "updated_at"]
+        pid = db.ex(f"INSERT INTO packages({', '.join(cols)}) VALUES({', '.join('?' * len(cols))})",
+                    tuple(v[k] for k in deploy.PKG_FIELDS) + (util.now(), util.now()))
+        made_p.append(pid)
+        p = _m.api_package(pid, user=admin)
+        assert p["notify_effective"] is True and p["notify_mode"] == "" and p["notify_default"] is True
+        r = _m.api_package_notify(pid, {"on": False}, user=admin)
+        assert r == {"notify_mode": "off", "notify_effective": False, "notify_default": True}, r
+        r = _m.api_package_notify(pid, {"on": True}, user=admin)
+        assert r["notify_mode"] == "" and r["notify_effective"] is True, "back to 'wie in den Einstellungen'"
+        db.set_setting("toast_enabled", 0)
+        r = _m.api_package_notify(pid, {"on": True}, user=admin)
+        assert r["notify_mode"] == "on" and r["notify_effective"] is True
+        assert db.val("SELECT notify_user FROM packages WHERE id=?", (pid,)) == "on"
+        # winget cache list carries the state of the cache package
+        wid = db.ex("INSERT INTO winget_cache(winget_id, package_id, version, status) VALUES('Test.Hinweis265', ?, '1.0', 'ok')", (pid,))
+        made_w.append(wid)
+        e = next(x for x in _m._wc_view()["entries"] if x["id"] == wid)
+        assert e["notify_effective"] is True and e["notify_mode"] == "on"
+        # software overview: switch "Updates" = exception for exactly this program name
+        cid = db.ex("INSERT INTO computers(name, created_at) VALUES('PC-2650', ?)", (util.now(),))
+        made_c.append(cid)
+        db.ex("INSERT INTO software(computer_id, name, version, publisher, winget_id) VALUES(?, 'Hinweis Tool 265', '1.0', 'Contoso', 'Test.Hinweis265')", (cid,))
+        row = next(x for x in _m.api_software(user=admin) if x["name"] == "Hinweis Tool 265")
+        assert row["cache_id"] == wid and row["excl_own"] == 0
+        r = _m.api_exclusion_switch({"name": "Hinweis Tool 265", "on": False}, user=admin)
+        assert r["excluded"] is True and r["excl_own"] == 1
+        rid = db.val("SELECT id FROM update_exclusions WHERE field='name' AND pattern='Hinweis Tool 265'")
+        assert rid and winget.excluded_by("Hinweis Tool 265", "Contoso", "Test.Hinweis265")
+        r = _m.api_exclusion_switch({"name": "Hinweis Tool 265", "on": True}, user=admin)
+        assert r["excluded"] is False and db.val("SELECT disabled FROM update_exclusions WHERE id=?", (rid,)) == 1
+        assert not winget.excluded_by("Hinweis Tool 265", "Contoso", "Test.Hinweis265"), "switched-off exception does not apply"
+        _m.api_exclusion_switch({"name": "Hinweis Tool 265", "on": False}, user=admin)
+        assert db.val("SELECT COUNT(*) FROM update_exclusions WHERE lower(pattern)='hinweis tool 265'") == 1, "no duplicate"
+        assert db.val("SELECT disabled FROM update_exclusions WHERE id=?", (rid,)) == 0
+        # exception list: switch on/off
+        assert _m.api_exclusions_active(rid, {"on": False}, user=admin)["active"] is False
+        assert not winget.excluded_by("Hinweis Tool 265", "", "") and any(x["id"] == rid and x["disabled"] == 1 for x in _m.api_exclusions(user=admin)["rules"])
+        assert _m.api_exclusions_active(rid, {"on": True}, user=admin)["active"] is True
+        # covered by a wildcard exception: switching on leaves it excluded and names the rule
+        rid2 = db.ex("INSERT INTO update_exclusions(field, pattern, created_at) VALUES('publisher', 'Conto*', ?)", (util.now(),))
+        winget.exclusions(reload=True)
+        r = _m.api_exclusion_switch({"name": "Hinweis Tool 265", "on": True}, user=admin)
+        assert r["excluded"] is True and r["rule"]["pattern"] == "Conto*", r
+        db.ex("DELETE FROM update_exclusions WHERE id IN (?, ?)", (rid, rid2))
+        must_fail(lambda: _m.api_exclusion_switch({"name": "Gibt es nicht 265", "on": False}, user=admin))
+        js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "app.js"), encoding="utf-8").read()
+        for s_ in ("function swToggle(", "/notify`", "/api/software/exclusion-switch", "/active`", "label: 'winget-Cache'"):
+            assert s_ in js, s_
+        assert "input.sw" in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "app.css"), encoding="utf-8").read()
+    finally:
+        db.set_setting("toast_enabled", old_toast)
+        db.ex("DELETE FROM update_exclusions WHERE lower(pattern) IN ('hinweis tool 265', 'conto*')")
+        winget.exclusions(reload=True)
+        for x in made_w:
+            db.ex("DELETE FROM winget_cache WHERE id=?", (x,))
+        for x in made_p:
+            db.ex("DELETE FROM packages WHERE id=?", (x,))
+        for x in made_c:
+            db.ex("DELETE FROM software WHERE computer_id=?", (x,))
+            db.ex("DELETE FROM computers WHERE id=?", (x,))
 
 
 

@@ -207,7 +207,9 @@ def wildcard(pattern):
 
 def exclusions(reload=False):
     if reload or _excl["data"] is None:
-        _excl["data"] = [dict(r, _rx=wildcard(r["pattern"])) for r in db.q("SELECT * FROM update_exclusions ORDER BY id")]
+        # 2.65.0: switched-off exceptions do not apply
+        _excl["data"] = [dict(r, _rx=wildcard(r["pattern"])) for r in
+                         db.q("SELECT * FROM update_exclusions WHERE COALESCE(disabled, 0) = 0 ORDER BY id")]
     return _excl["data"]
 
 

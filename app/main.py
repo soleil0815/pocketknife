@@ -1833,6 +1833,12 @@ def api_software(collection: int = 0, user=U):
                     FROM software s JOIN computers c ON c.id=s.computer_id
                     LEFT JOIN winget_overrides o ON o.name = s.name
                     WHERE {where} AND {sw} GROUP BY s.name ORDER BY s.name COLLATE NOCASE""", params + sp)
+    # 2.65.0: switches in the overview - in the winget cache? excluded by a rule for exactly this program?
+    cache = {} if access.scoped(user) else {r["w"]: r["id"] for r in db.q("SELECT lower(winget_id) w, id FROM winget_cache")}
+    own = {r["p"] for r in db.q("SELECT lower(pattern) p FROM update_exclusions WHERE field='name' AND COALESCE(disabled, 0) = 0")}
+    for r in rows:
+        r["cache_id"] = cache.get((r.get("winget_id") or "").lower())
+        r["excl_own"] = 1 if (r["name"] or "").lower() in own else 0
     return rows
 
 
@@ -2017,6 +2023,52 @@ def api_exclusions_add(data: dict = Body(...), user=U):
     return {"id": rid}
 
 
+@app.post("/api/software/exclusion-switch")
+def api_exclusion_switch(data: dict = Body(...), user=U):
+    """2.65.0: switch "Updates" in the software overview. Off = an exception for exactly this program name (an existing,
+    switched-off one is switched on again); on = that exception is switched off. An exception with wildcards or for the
+    publisher/winget ID that covers the program stays as it is - the answer names it."""
+    _wc_main(user)  # like the exception list: main admins
+    name = str(data.get("name") or "").strip()
+    if not name or not db.val("SELECT 1 FROM software WHERE name=? LIMIT 1", (name,)):
+        _err("Programm nicht gefunden.")
+    on = bool(data.get("on"))
+    mine = db.q1("SELECT * FROM update_exclusions WHERE field='name' AND lower(pattern)=lower(?)", (name,))
+    if not on:
+        if mine:
+            db.ex("UPDATE update_exclusions SET disabled=0 WHERE id=?", (mine["id"],))
+        else:
+            db.ex("INSERT INTO update_exclusions(field, pattern, note, created_by, created_at) VALUES('name', ?, ?, ?, ?)",
+                  (name[:300], "per Schalter in der Software-Übersicht", user["username"], util.now()))
+        pklog.info("winget", f"Ausnahme der Aktualitätsprüfung hinzugefügt: Name „{name}“", user=user["username"])
+    elif mine and not mine.get("disabled"):
+        db.ex("UPDATE update_exclusions SET disabled=1 WHERE id=?", (mine["id"],))
+        pklog.info("winget", f"Ausnahme der Aktualitätsprüfung ausgeschaltet: Name „{name}“", user=user["username"])
+    winget.exclusions(reload=True)
+    scheduler.run_now("rematch")
+    other = _exclusion_for(name)
+    return {"ok": True, "excluded": bool(other), "excl_own": 0 if on else 1,
+            "rule": {"field_label": winget.EXCL_FIELDS.get(other["field"], other["field"]), "pattern": other["pattern"]} if other else None}
+
+
+@app.post("/api/software/exclusions/{rid}/active")
+def api_exclusions_active(rid: int, data: dict = Body(...), user=U):
+    """2.65.0: switch an exception off for a while (without deleting it) and on again."""
+    r = db.q1("SELECT * FROM update_exclusions WHERE id=?", (rid,))
+    if not r:
+        raise HTTPException(404, "Ausnahme nicht gefunden")
+    on = bool(data.get("on"))
+    db.ex("UPDATE update_exclusions SET disabled=? WHERE id=?", (0 if on else 1, rid))
+    winget.exclusions(reload=True)
+    scheduler.run_now("rematch")
+    label = winget.EXCL_FIELDS.get(r["field"], r["field"])
+    if on:
+        pklog.info("winget", f"Ausnahme der Aktualitätsprüfung eingeschaltet: {label} „{r['pattern']}“", user=user["username"])
+    else:
+        pklog.info("winget", f"Ausnahme der Aktualitätsprüfung ausgeschaltet: {label} „{r['pattern']}“", user=user["username"])
+    return {"ok": True, "active": on}
+
+
 @app.delete("/api/software/exclusions/{rid}")
 def api_exclusions_delete(rid: int, user=U):
     r = db.q1("SELECT * FROM update_exclusions WHERE id=?", (rid,))
@@ -2058,12 +2110,15 @@ def _wc_main(user):
 
 
 def _wc_view():
-    pk = {r["id"]: r["name"] for r in db.q("SELECT id, name FROM packages WHERE id IN (SELECT package_id FROM winget_cache)")}
+    pkr = {r["id"]: r for r in db.q("SELECT * FROM packages WHERE id IN (SELECT package_id FROM winget_cache)")}
     rows = []
     for e in wingetcache.entries():
         d = dict(e)
         d["status_text"] = wingetcache.STATUS.get(e["status"], e["status"])
-        d["package_name"] = pk.get(e["package_id"])
+        pr = pkr.get(e["package_id"])
+        d["package_name"] = pr["name"] if pr else None
+        if pr:  # 2.65.0: switch for the Windows notification of the cache package
+            d["notify_mode"], d["notify_effective"], _d = _notify_state(deploy.row_to_package(pr))
         rows.append(d)
     return {"entries": rows, "folder": wingetcache.folder_root(), "locale": db.setting("winget_cache_locale"),
             "max_mb": db.setting("winget_cache_max_mb"), "auto": db.setting("winget_cache_auto"),
@@ -2368,17 +2423,11 @@ def _pkg_out(r, stats=None, names=None):
     p["tenant_name"] = (names or {}).get(p.get("tenant_id"))
     p["ou_edit"] = 1 if r.get("ou_edit") else 0  # 2.30: OU admins of the tenant may change
     p["integrity_check"] = 1 if r.get("integrity_check") else 0  # 2.64.0: break check switched on
-    # Windows notification on the client: same rule as toast.classify (checkbox in the package list)
-    from . import toast
-    mode = p.get("notify_user") or ""
-    installs = any(toast._real_install(s, mode) for s in all_steps if s.get("type") != "nested")
-    uninstall = bool(re.match(r"^(Deinstallation|Uninstall)\b", p.get("name") or "", re.I))
     try:
         p["integrity"] = json.loads(r.get("integrity") or "null")
     except ValueError:
         p["integrity"] = None
-    p["notify_mode"] = mode
-    p["notify_effective"] = mode == "on" or (mode == "" and bool(db.setting("toast_enabled")) and installs and not uninstall)
+    p["notify_mode"], p["notify_effective"], p["notify_default"] = _notify_state(p, all_steps)
     if p.get("type") == "winget" and p.get("winget_id"):
         pk = winget.package(p["winget_id"])
         p["latest"] = pk["latest"] if pk else None
@@ -2477,6 +2526,38 @@ def api_package_integrity_check(pid: int, user=U):
         raise HTTPException(429, "Gerade eben geprüft – bitte einige Sekunden warten.")
     res = integrity.check_package(pid, live=True, who=user["username"])
     return integrity.scope_view(res, _ou_prefixes(user))
+
+
+def _notify_state(p, all_steps=None):
+    """Windows notification on the client: same rule as toast.classify -> (mode, effective, what "" would give)."""
+    from . import toast
+    mode = p.get("notify_user") or ""
+    if all_steps is None:
+        all_steps = [s for _k, s in steps.iter_steps(steps.normalize(p))]
+    installs = any(toast._real_install(s, mode) for s in all_steps if s.get("type") != "nested")
+    uninstall = bool(re.match(r"^(Deinstallation|Uninstall)\b", p.get("name") or "", re.I))
+    default = bool(db.setting("toast_enabled")) and installs and not uninstall
+    return mode, mode == "on" or (mode == "" and default), default
+
+
+@app.post("/api/packages/{pid}/notify")
+def api_package_notify(pid: int, data: dict = Body(...), user=U):
+    """2.65.0: switch in the package list / winget cache - Windows notification on the client on or off.
+    If the wanted state is what the settings give anyway, the package goes back to "wie in den Einstellungen"."""
+    r = access.need_package(user, pid)
+    if not access.can_edit_package(user, r):
+        raise HTTPException(403, "Nur wer das Paket ändern darf, kann die Benachrichtigung ein- oder ausschalten.")
+    on = bool(data.get("on"))
+    p = deploy.row_to_package(r)
+    _m, _eff, default = _notify_state({**p, "notify_user": ""})
+    mode = "" if on == default else ("on" if on else "off")
+    db.ex("UPDATE packages SET notify_user=? WHERE id=?", (mode, pid))
+    if on:
+        pklog.info("deploy", f"Paket „{r['name']}“: Benachrichtigung am Client eingeschaltet.", user=user["username"])
+    else:
+        pklog.info("deploy", f"Paket „{r['name']}“: Benachrichtigung am Client ausgeschaltet.", user=user["username"])
+    mode2, eff, default = _notify_state({**p, "notify_user": mode})
+    return {"notify_mode": mode2, "notify_effective": eff, "notify_default": default}
 
 
 @app.post("/api/packages/{pid}/integrity/enable")
