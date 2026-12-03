@@ -577,7 +577,8 @@ def _check_repo_break(p, cfg):
             res = json.loads(r["integrity"] or "{}")
         except ValueError:
             continue
-        out[str(r["id"])] = {"package": r["name"], "state": "Bruch – Bereitstellungen unterbrochen" if res.get("state") == "broken"
+        out[str(r["id"])] = {"package": r["name"], "state": ("Dateien fehlen – Bereitstellungen starten nicht" if res.get("light")
+                                                              else "Bruch – Bereitstellungen unterbrochen") if res.get("state") == "broken"
                              else "Abweichung", "issues": integrity.summary(res)[:400], "checked": (res.get("at") or "")[:16]}
     return out
 

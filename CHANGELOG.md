@@ -2,6 +2,12 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.64.2 (03.12.2026)
+- **Fixed - with the break check off (2.64.0) a missing file was not noticed any more:** POCKET KNIFE again always checks, like PDQ, that every file and folder a package names (installation file, copied folder, source of a file copy) is still in the repository - in the 5-minute check, when saving and directly before every run. Missing → yellow mark "Dateien im Repository fehlen – Bereitstellungen starten nicht", the list shows what is missing, the run does not start, the log and the alert "Bruch im Repository" say so once. Size, date and content are not compared (that stays the optional break check per package). "Datei suchen …" finds moved files
+- The one-time reset of old break results (2.64.0) runs only once now, so it does not hide missing files after a restart
+- Help (de/en)
+- **Self-test:** changed content without effect, missing file and missing folder marked and blocked, back in order, log, API and alert text
+
 ## pocketknife-2.64.1 (03.12.2026)
 - **Fixed - repository briefly unreachable with "Unknown NtStatus ... 0xc000035c":** the file server (here a Synology/Samba) ended the SMB session because its Kerberos ticket expired (`STATUS_NETWORK_SESSION_EXPIRED`, a code smbprotocol does not know). Windows logs on again silently; POCKET KNIFE kept using the dead session until the server dropped the connection. Repository functions (list, stat, read, write, rename, delete, copy to the client) now discard the session, log on again and retry once (also on `STATUS_USER_SESSION_DELETED`); never a loop, other errors unchanged. Logged as "SMB-Sitzung … beendet (abgelaufen)"
 - **Diagnostic package:** number of renewed SMB sessions since the start

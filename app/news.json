@@ -2,6 +2,18 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.64.2",
+   "date": "2026-12-03",
+   "items": [
+    {
+     "kind": "fixed",
+     "audience": "admin",
+     "de": "Fehlt eine Datei, die ein Paket braucht (z. B. die MSI oder eine Konfigurationsdatei), bekommt das Paket wieder das gelbe Ausrufezeichen und Bereitstellungen starten nicht – wie bei PDQ, auch ohne Bruchprüfung. Größe und Inhalt werden dafür nicht verglichen.",
+     "en": "If a file a package needs is missing (e.g. the MSI or a configuration file), the package gets the yellow exclamation mark again and deployments do not start – like in PDQ, also without the break check. Size and content are not compared for this."
+    }
+   ]
+  },
+  {
    "version": "2.64.1",
    "date": "2026-12-03",
    "items": [

@@ -13067,6 +13067,66 @@ def _():
                "repo_delete", "repo_write_at", "repo_open_write", "copy_package"):
         assert hasattr(getattr(remote, fn), "__wrapped__"), f"{fn} renews an ended session"
 
+@test("2.64.2 break check off: POCKET KNIFE still checks like PDQ that every file/folder of the package is there - missing = yellow mark and the run does not start; changed size/content does not matter")
+def _():
+    import tempfile as _tf
+    from app import deploy, integrity, notify, remote
+    from app import main as _m
+    admin = {"username": "haupt", "scope": None}
+    root = _tf.mkdtemp(prefix="pk-2642-", dir=TMP)
+    os.makedirs(os.path.join(root, "App"))
+    os.makedirs(os.path.join(root, "Conf"))
+    open(os.path.join(root, "App", "setup.exe"), "wb").write(b"MZ" + b"a" * 64)
+    open(os.path.join(root, "Conf", "firma.ovpn"), "wb").write(b"client\n")
+    old_repo = db.setting("repo_path")
+    db.set_setting("repo_path", root)
+    remote.repo_cache_clear()
+    pid = None
+    try:
+        v = _m._pkg_values({"name": "Fehlt 2642", "steps": {"main": [
+            {"type": "install", "source": "file", "folder": "App", "install_file": "setup.exe", "install_type": "exe"},
+            {"type": "filecopy", "source": "Conf\\firma.ovpn", "target": "C:\\ProgramData\\OpenVPN\\config"}]}}, user=admin)
+        cols = deploy.PKG_FIELDS + ["created_at", "updated_at"]
+        pid = db.ex(f"INSERT INTO packages({', '.join(cols)}) VALUES({', '.join('?' * len(cols))})",
+                    tuple(v[k] for k in deploy.PKG_FIELDS) + (util.now(), util.now()))
+        pkg = deploy.row_to_package(db.q1("SELECT * FROM packages WHERE id=?", (pid,)))
+        assert not integrity.enabled(pid)
+        assert integrity.check_package(pid)["state"] == "off" and integrity.guard(pkg, package_id=pid)["state"] == "off"
+        # content and size change: no matter without the break check
+        open(os.path.join(root, "App", "setup.exe"), "wb").write(b"MZ" + b"b" * 999)
+        remote.repo_cache_clear()
+        assert integrity.check_package(pid)["state"] == "off" and integrity.guard(pkg, package_id=pid)["state"] == "off"
+        # a file is missing: mark + no start
+        os.remove(os.path.join(root, "Conf", "firma.ovpn"))
+        remote.repo_cache_clear()
+        r = integrity.check_package(pid)
+        assert r["state"] == "broken" and r["light"] and [x["path"] for x in r["issues"] if x["level"] == "broken"] == ["Conf\\firma.ovpn"], r
+        st = json.loads(db.val("SELECT integrity FROM packages WHERE id=?", (pid,)))
+        assert st["state"] == "broken" and st["light"] is True
+        must_fail(lambda: integrity.guard(pkg, package_id=pid), contains="fehlen")
+        rows = db.q("SELECT message FROM logs WHERE message LIKE ? ORDER BY id DESC LIMIT 1", ("%Fehlt 2642%Dateien im Repository fehlen%",))
+        assert rows, "logged once"
+        # also via the API (package view) and the alerts
+        assert _m.api_package(pid, user=admin)["integrity"]["light"] is True
+        # back: in order again
+        open(os.path.join(root, "Conf", "firma.ovpn"), "wb").write(b"client\n")
+        remote.repo_cache_clear()
+        assert integrity.check_package(pid)["state"] == "off"
+        # the whole folder missing
+        os.rename(os.path.join(root, "App"), os.path.join(root, "App-weg"))
+        remote.repo_cache_clear()
+        r = integrity.check_package(pid)
+        assert r["state"] == "broken" and any(x["note"] == "Ordner fehlt" for x in r["issues"]), r
+        must_fail(lambda: integrity.guard(pkg, package_id=pid), contains="Nicht gestartet")
+        js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "app.js"), encoding="utf-8").read()
+        assert "Dateien im Repository fehlen – Bereitstellungen starten nicht" in js and "ig.light" in js
+        assert "Dateien fehlen – Bereitstellungen starten nicht" in open(notify.__file__, encoding="utf-8").read()
+    finally:
+        if pid:
+            db.ex("DELETE FROM packages WHERE id=?", (pid,))
+        db.set_setting("repo_path", old_repo or "")
+        remote.repo_cache_clear()
+
 
 
 def main():

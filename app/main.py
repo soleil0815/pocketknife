@@ -54,9 +54,13 @@ async def lifespan(_app):
             db.ex("PRAGMA wal_checkpoint(TRUNCATE)")
     except Exception as e:  # noqa: BLE001
         pklog.warn("system", f"Zusatzdaten nicht bereinigt: {e}")
-    # 2.64.0: break check only for packages switched on - old results of the others are not shown any more
-    db.ex("""UPDATE packages SET integrity='{"state": "off", "issues": [], "total": 0}'
-             WHERE COALESCE(integrity_check, 0) = 0 AND COALESCE(json_extract(integrity, '$.state'), '') NOT IN ('', 'off')""")
+    if not db.val("SELECT value FROM settings WHERE key='integrity_off_2640'"):
+        # 2.64.0: break check only for packages switched on - old results of the others are not shown any more
+        # (once; 2.64.2: afterwards the presence check stores "files missing" for them)
+        db.ex("INSERT OR REPLACE INTO settings(key, value) VALUES('integrity_off_2640', '1')")
+        db.ex("""UPDATE packages SET integrity='{"state": "off", "issues": [], "total": 0}'
+                 WHERE COALESCE(integrity_check, 0) = 0 AND COALESCE(json_extract(integrity, '$.state'), '') NOT IN ('', 'off')
+                   AND json_extract(integrity, '$.light') IS NULL""")
     if not db.val("SELECT value FROM settings WHERE key='upload_types_2633'"):
         # 2.63.3: the standard upload types are fixed now - the setting keeps only the additional ones
         db.ex("INSERT OR REPLACE INTO settings(key, value) VALUES('upload_types_2633', '1')")
