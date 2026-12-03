@@ -119,6 +119,24 @@ const SINGULAR = { Einträge: 'Eintrag', Programme: 'Programm', Pakete: 'Paket',
 const localDate = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const plural = (n, one, many) => `${num(n)} ${n === 1 ? one : many}`;
 
+// 2.65.0: on/off switch for a table cell - one click, no dialog. toggle(on) returns the new state (true/false) or
+// undefined on an error (then the switch jumps back). Clicks do not open the row.
+function swToggle(checked, toggle, opt = {}) {
+  const el = h('input.sw', { type: 'checkbox', checked: !!checked, disabled: !!opt.disabled, title: tr(opt.title || ''),
+    'aria-label': tr(opt.label || opt.title || 'Ein/aus') });
+  el.addEventListener('click', (e) => e.stopPropagation());
+  el.addEventListener('dblclick', (e) => e.stopPropagation());
+  el.addEventListener('change', async () => {
+    const want = el.checked;
+    el.disabled = true;
+    let res;
+    try { res = await toggle(want); } catch (e) { toast(e.message, 'err'); res = undefined; }
+    el.checked = res === undefined ? !want : !!res;
+    el.disabled = !!opt.disabled;
+  });
+  return el;
+}
+
 function btn(label, onClick, opt = {}) {
   // Asynchronous actions: button stays disabled until the end – a double click does not start anything twice
   const click = (e) => {
@@ -3504,6 +3522,33 @@ async function viewSoftware(_p, params) {
     { key: 'winget_latest', label: 'Aktuell' },
     { key: 'outdated', label: 'Veraltet', render: (r) => (r.excluded ? h('span.badge', { title: 'Steht auf der Ausnahmeliste – wird nicht auf Aktualität geprüft' }, 'ausgenommen')
       : r.outdated ? h('span.badge.warn', `${r.outdated} PCs`) : (r.winget_id ? h('span.badge.ok', 'aktuell') : '')), value: (r) => (r.excluded ? 'ausgenommen' : r.outdated || '') },
+    // 2.65.0: switches - updates on/off (exception for exactly this program) and in the winget cache yes/no
+    { key: 'updates', label: 'Updates', cls: 'center', hidden: isOU(), value: (r) => (r.excluded ? tr('aus') : tr('an')), sort: (r) => (r.excluded ? 0 : 1),
+      title: (r) => (r.excluded && !r.excl_own ? tr('Ausgenommen durch eine Ausnahme mit Platzhalter oder für Hersteller/winget-ID – unter „Ausnahmen …“ ändern') : ''),
+      render: (r) => (isOU() || (!r.winget_id && !r.excluded) ? '' : swToggle(!r.excluded, async (on) => {
+        const x = await run(() => POST('/api/software/exclusion-switch', { name: r.name, on }));
+        if (!x) return undefined;
+        r.excluded = x.excluded ? 1 : 0; r.excl_own = x.excl_own;
+        if (on && x.excluded && x.rule) toast(`${tr('Bleibt ausgenommen durch die Ausnahme')} ${x.rule.field_label} „${x.rule.pattern}“ – ${tr('unter „Ausnahmen …“ ändern')}`, 'err');
+        else toast(tr(on ? 'Wird wieder auf Aktualität geprüft und aktualisiert' : 'Ausgenommen – wird nicht mehr als veraltet gezeigt und nicht automatisch aktualisiert'), 'ok');
+        return !x.excluded;
+      }, { title: 'Auf Aktualität prüfen und aktualisieren (aus = Ausnahme für genau dieses Programm)' })) },
+    { key: 'cache', label: 'winget-Cache', cls: 'center', hidden: isOU(), value: (r) => (r.cache_id ? tr('ja') : ''), sort: (r) => (r.cache_id ? 1 : 0),
+      render: (r) => (isOU() || !r.winget_id || r.ignored ? '' : swToggle(!!r.cache_id, async (on) => {
+        if (on) {
+          const x = await run(() => POST('/api/wingetcache', { winget_id: r.winget_id }));
+          if (!x) return undefined;
+          r.cache_id = x.id || (x.entries || []).find((e) => (e.winget_id || '').toLowerCase() === r.winget_id.toLowerCase())?.id || true;
+          toast(`${r.winget_id}: ${tr('in den winget-Cache aufgenommen – der Installer wird geladen')}`, 'ok');
+          return true;
+        }
+        if (!(await confirmDlg(`${r.winget_id} ${tr('aus dem winget-Cache entfernen? Das Paket und der Ordner im Repository werden gelöscht.')}`, 'Entfernen', true))) return true;
+        let id = r.cache_id;
+        if (id === true) { const d = await GET('/api/wingetcache'); id = (d.entries || []).find((e) => (e.winget_id || '').toLowerCase() === r.winget_id.toLowerCase())?.id; }
+        if (!id || (await run(() => DEL(`/api/wingetcache/${id}`))) === undefined) return undefined;
+        r.cache_id = null;
+        return false;
+      }, { title: 'Installer im Repository zwischenspeichern – Computer holen ihn im LAN statt aus dem Internet' })) },
     { key: 'act', label: '', nosort: true, noFilter: true, render: (r) => (r.outdated && r.winget_id ? btn('Aktualisieren', () => updateOutdated(r.winget_id), { cls: 'small' }) : '') },
   ], rows, { id: (r) => r.name, q: params.get('q') || '', sort: onlyOut ? 'outdated' : 'name', dir: onlyOut ? -1 : 1, noun: 'Programme', onRow: (r) => softwareDlg(r),
     selectable: true, onSelect: (sx) => updBtn(sx),
@@ -3589,6 +3634,13 @@ async function exclusionsDlg() {
   async function draw() {
     const d = await GET('/api/software/exclusions');
     const t = table([
+      { key: 'active', label: 'Aktiv', cls: 'center', value: (r) => (r.disabled ? tr('aus') : tr('an')), sort: (r) => (r.disabled ? 0 : 1),
+        render: (r) => swToggle(!r.disabled, async (on) => {
+          const x = await run(() => POST(`/api/software/exclusions/${r.id}/active`, { on }));
+          if (!x) return undefined;
+          r.disabled = on ? 0 : 1; changed = true;
+          return on;
+        }, { title: 'Ausnahme ein- oder ausschalten (ausgeschaltet bleibt sie gespeichert, gilt aber nicht)' }) },
       { key: 'field_label', label: 'Feld' },
       { key: 'pattern', label: 'Muster', cls: 'mono' },
       { key: 'matches', label: 'Treffer', cls: 'right', render: (r) => (r.matches ? num(r.matches) : h('span.muted', '0')) },
@@ -3834,6 +3886,13 @@ async function viewWingetCache() {
     { key: 'min_os', label: 'Mindest-Windows', hidden: true },
     { key: 'folder', label: 'Ordner', cls: 'mono trunc', hidden: true, title: (r) => (r.folder ? `${r.folder}\\${r.file || ''}` : '') },
     { key: 'package_name', label: 'Paket', hidden: true, render: (r) => (r.package_id ? h('a', { href: '#', title: tr('Erzeugtes Paket (nicht in der Paketliste) – nur ansehen; es wird bei jeder neuen Version neu erzeugt'), onclick: (e) => { e.preventDefault(); packageDlg(r.package_id); } }, r.package_name || `#${r.package_id}`) : '') },
+    { key: 'notify', label: 'Benachrichtigung', cls: 'center', value: (r) => (r.notify_effective ? tr('ja') : ''), sort: (r) => (r.notify_effective ? 1 : 0),
+      render: (r) => (r.package_id ? swToggle(r.notify_effective, async (on) => {
+        const x = await run(() => POST(`/api/packages/${r.package_id}/notify`, { on }));
+        if (!x) return undefined;
+        Object.assign(r, x);
+        return x.notify_effective;
+      }, { title: 'Windows-Benachrichtigung am Client, wenn dieses Programm aus dem Cache installiert oder aktualisiert wird' }) : '') },
     { key: 'checked_at', label: 'Geprüft', render: (r) => h('span', { title: fmtDate(r.checked_at) }, relTime(r.checked_at)) },
     { key: 'updated_at', label: 'Neue Version seit', hidden: true, render: (r) => fmtDate(r.updated_at) },
   ], d.entries, { id: (r) => r.id, noun: 'Programme', sort: 'winget_id', selectable: true, empty: 'Noch keine Programme im Cache – „Hinzufügen …“ oder „Aus dem Bestand …“.',
@@ -4103,7 +4162,13 @@ async function viewPackages(_p, params) {
     { key: 'notify', label: 'Benachrichtigung', cls: 'center', value: (r) => (r.notify_effective ? tr('ja') : ''), sort: (r) => (r.notify_effective ? 1 : 0),
       title: (r) => (r.notify_effective ? tr(r.notify_mode === 'on' ? 'Windows-Benachrichtigung am Client: immer (im Paket eingestellt)' : 'Windows-Benachrichtigung am Client: ja (wie in den Einstellungen)')
         : tr(r.notify_mode === 'off' ? 'Keine Benachrichtigung (im Paket ausgeschaltet)' : 'Keine Benachrichtigung (in den Einstellungen aus oder das Paket installiert nichts)')),
-      render: (r) => (r.notify_effective ? h('span', { style: { color: 'var(--ok)', fontWeight: 700, fontSize: '15px' } }, '✓') : '') },
+      render: (r) => swToggle(r.notify_effective, async (on) => {
+        const x = await run(() => POST(`/api/packages/${r.id}/notify`, { on }));
+        if (!x) return undefined;
+        Object.assign(r, x);
+        toast(tr(x.notify_effective ? 'Benachrichtigung am Client: an' : 'Benachrichtigung am Client: aus'), 'ok');
+        return x.notify_effective;
+      }, { disabled: r.editable === false, title: 'Windows-Benachrichtigung am Client ein- oder ausschalten' }) },
     { key: 'src', label: 'Quelle', cls: 'mono trunc', value: (r) => (r.type === 'winget' ? r.winget_id : r.install_file ? `${r.folder ? r.folder + '\\' : ''}${r.install_file}` : '') },
     { key: 'conditions_text', label: 'Bedingungen', cls: 'trunc', value: (r) => r.conditions_text.join(' · ') || 'alle', hidden: true },
     { key: 'tenant_name', label: 'Mandant', value: (r) => r.tenant_name || '', hidden: true },

@@ -2,6 +2,18 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.65.0",
+   "date": "2026-12-03",
+   "items": [
+    {
+     "kind": "new",
+     "audience": "admin",
+     "de": "Schalter in den Übersichten: In der Paketliste und im winget-Cache schalten Sie die Benachrichtigung mit einem Klick an oder aus, unter Software die Updates und den winget-Cache je Programm, und unter „Ausnahmen …“ jede Ausnahme – ohne etwas öffnen zu müssen.",
+     "en": "Switches in the overviews: in the package list and the winget cache you switch the notification on or off with one click, under Software the updates and the winget cache per program, and under “Exceptions …” each exception – without opening anything."
+    }
+   ]
+  },
+  {
    "version": "2.64.2",
    "date": "2026-12-03",
    "items": [
