@@ -6928,5 +6928,13 @@
  "Sie wirkt nur bei Paketen, bei denen sie im Paket unter „Repository-Dateien“ eingeschaltet ist – z. B. für besonders wichtige Pakete.": "It only applies to packages where it is switched on in the package under “Repository files” – e.g. for especially important packages.",
  "Unterbricht Bereitstellungen, wenn Dateien im Repository fehlen oder außerhalb von POCKET KNIFE geändert wurden. Standard: aus.": "Interrupts deployments if files in the repository are missing or were changed outside POCKET KNIFE. Default: off.",
  "SMB-Sitzung zu {0} vom Dateiserver beendet (abgelaufen) – POCKET KNIFE meldet sich neu an.": "SMB session to {0} ended by the file server (expired) – POCKET KNIFE logs on again.",
- "Repository: SMB-Sitzung vom Dateiserver beendet (abgelaufen, 0xC000035C) – {0}": "Repository: SMB session ended by the file server (expired, 0xC000035C) – {0}"
+ "Repository: SMB-Sitzung vom Dateiserver beendet (abgelaufen, 0xC000035C) – {0}": "Repository: SMB session ended by the file server (expired, 0xC000035C) – {0}",
+ "Nicht gestartet – Paket „{0}“: Dateien im Repository fehlen ({1}). Bitte die Datei zurücklegen oder im Paket „Datei suchen …“ wählen.": "Not started – package “{0}”: files in the repository are missing ({1}). Please put the file back or choose “Datei suchen …” in the package.",
+ "Paket „{0}“: Dateien im Repository fehlen – {1}. Bereitstellungen starten nicht.": "Package “{0}”: files in the repository are missing – {1}. Deployments do not start.",
+ "Paket „{0}“: Repository-Dateien wieder vollständig.": "Package “{0}”: repository files complete again.",
+ "Dateien fehlen – Bereitstellungen starten nicht": "Files missing – deployments do not start",
+ "Datei zurücklegen oder mit „Datei suchen …“ den neuen Ort übernehmen – danach „Jetzt prüfen“.": "Put the file back or take over the new place with “Find file …” – then “Check now”.",
+ "Dateien im Repository fehlen – Bereitstellungen starten nicht": "Files in the repository are missing – deployments do not start",
+ "Die Bruchprüfung ist für dieses Paket aus. Geprüft wird nur, ob alle Dateien da sind – zurzeit fehlt nichts.": "The break check is off for this package. Only whether all files are there is checked – nothing is missing right now.",
+ "Ob alle Dateien des Pakets da sind, prüft POCKET KNIFE immer (fehlt eine, startet keine Bereitstellung). Die Bruchprüfung vergleicht zusätzlich Größe, Datum und Fingerabdruck und unterbricht bei jeder Änderung außerhalb von POCKET KNIFE. Standard: aus.": "POCKET KNIFE always checks that all files of the package are there (if one is missing, no deployment starts). The break check additionally compares size, date and fingerprint and interrupts on every change outside POCKET KNIFE. Default: off."
 }

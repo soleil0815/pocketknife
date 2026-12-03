@@ -4442,14 +4442,15 @@ const INTEG = {
 };
 function integBadge(ig) {
   if (!ig || !ig.state || !INTEG[ig.state]) return '';
-  const [cls, sym, text] = INTEG[ig.state];
+  const [cls, sym, text0] = INTEG[ig.state];
+  const text = ig.light && ig.state === 'broken' ? 'Dateien im Repository fehlen – Bereitstellungen starten nicht' : text0;
   const first = (ig.issues || []).filter((x) => x.level !== 'unknown').slice(0, 3).map((x) => `${x.path ? x.path + ': ' : ''}${tr(x.note || x.kind)}`);
   return h('span.badge', { class: cls, title: [tr(text), ...first].join('\n') + (ig.at ? `\n${tr('Geprüft')}: ${fmtDate(ig.at)}` : '') }, sym);
 }
 // 2.57.0: reasons for the yellow "!" of a package - break check of the repository files and PowerShell hints
 function pkgMarks(r) {
   const ig = r.integrity || {};
-  return [...(ig.state === 'broken' ? ['Bruch im Repository – Bereitstellungen werden unterbrochen'] : ig.state === 'warn' ? ['Abweichung im Repository – Lauf geht weiter'] : []),
+  return [...(ig.state === 'broken' ? [ig.light ? 'Dateien im Repository fehlen – Bereitstellungen starten nicht' : 'Bruch im Repository – Bereitstellungen werden unterbrochen'] : ig.state === 'warn' ? ['Abweichung im Repository – Lauf geht weiter'] : []),
     ...markOf('package', r.id)];
 }
 function integText(ig) { return ig && INTEG[ig.state] ? tr({ ok: 'OK', warn: 'Abweichung', broken: 'Bruch', unknown: 'nicht prüfbar' }[ig.state]) : ''; }
@@ -4473,16 +4474,16 @@ function integrityBox(p, editable, onChange) {
     };
     const swRow = h('div', { style: { margin: '0 0 8px' } },
       h('label.chk', { style: { display: 'inline-flex', gap: '6px', alignItems: 'center', whiteSpace: 'nowrap' } }, sw, h('b', tr('Bruchprüfung für dieses Paket'))),
-      h('div.muted.small', tr('Unterbricht Bereitstellungen, wenn Dateien im Repository fehlen oder außerhalb von POCKET KNIFE geändert wurden. Standard: aus.')));
-    if (!on) {
+      h('div.muted.small', tr('Ob alle Dateien des Pakets da sind, prüft POCKET KNIFE immer (fehlt eine, startet keine Bereitstellung). Die Bruchprüfung vergleicht zusätzlich Größe, Datum und Fingerabdruck und unterbricht bei jeder Änderung außerhalb von POCKET KNIFE. Standard: aus.')));
+    if (!on && !(ig && ig.state === 'broken')) {
       box.replaceChildren(h('h3', { style: { margin: '0 0 6px' } }, 'Repository-Dateien'), swRow,
-        h('div.muted.small', tr('Die Bruchprüfung ist für dieses Paket aus – Bereitstellungen laufen mit dem, was gerade im Repository liegt.')));
+        h('div.muted.small', tr('Die Bruchprüfung ist für dieses Paket aus. Geprüft wird nur, ob alle Dateien da sind – zurzeit fehlt nichts.')));
       return;
     }
     box.replaceChildren(
       h('h3', { style: { margin: '0 0 6px' } }, 'Repository-Dateien'), swRow,
       !ig || !ig.state || ig.state === 'off' ? h('div.muted.small', 'Dieses Paket benutzt keine Dateien aus dem Repository (oder wurde noch nicht geprüft).')
-        : h('div', h('div.row', { style: { gap: '8px', alignItems: 'center' } }, integBadge(ig), h('b', tr(st[2]))),
+        : h('div', h('div.row', { style: { gap: '8px', alignItems: 'center' } }, integBadge(ig), h('b', tr(ig.light && ig.state === 'broken' ? 'Dateien im Repository fehlen – Bereitstellungen starten nicht' : st[2]))),
           ig.at ? h('div.muted.small', fmtT('Geprüft: {0}', fmtDate(ig.at))) : null,
           rows.length ? h('table.tbl', { style: { width: '100%', marginTop: '8px', tableLayout: 'fixed' } },
             h('thead', h('tr', h('th', { style: { width: '38%' } }, 'Datei'), h('th', { style: { width: '24%' } }, 'Befund'), h('th', 'Bisher → jetzt'))),
@@ -4493,7 +4494,7 @@ function integrityBox(p, editable, onChange) {
       h('div.row', { style: { gap: '8px', marginTop: '10px' } },
         btn('Jetzt prüfen', async () => { const r = await run(() => POST(`/api/packages/${p.id}/integrity/check`)); if (r) { draw(r); onChange && onChange(r); } }, { cls: 'small', icon: 'refresh' }),
         // only if there are own (visible) deviations – central files are confirmed by a main admin
-        editable && ig && (ig.state === 'broken' || ig.state === 'warn') && rows.some((x) => x.path) ? btn('Neuen Stand übernehmen', async () => {
+        on && editable && ig && (ig.state === 'broken' || ig.state === 'warn') && rows.some((x) => x.path) ? btn('Neuen Stand übernehmen', async () => {
           if (!(await confirmDlg(tr('Den aktuellen Inhalt der Repository-Dateien als richtig bestätigen? Danach laufen Bereitstellungen wieder mit genau diesen Dateien. Fehlende Dateien lassen sich so nicht beheben – dafür das Paket anpassen.'), 'Übernehmen'))) return;
           const r = await run(() => POST(`/api/packages/${p.id}/integrity/accept`));
           if (!r) return;
@@ -4505,7 +4506,8 @@ function integrityBox(p, editable, onChange) {
         editable && ig && rows.some((x) => x.kind === 'missing' && x.path) ? btn('Datei suchen …', () => repairDlg(p, async () => {
           const r = await run(() => POST(`/api/packages/${p.id}/integrity/check`)); if (r) { draw(r); onChange && onChange(r); }
         }), { cls: 'small', icon: 'folder', title: tr('Fehlende Dateien per Fingerabdruck (SHA-256) im Repository suchen und die Pfade übernehmen') }) : null),
-      h('p.muted.small', { style: { margin: '8px 0 0' } }, 'POCKET KNIFE merkt sich Größe, Datum und Fingerabdruck der Dateien. Fehlt eine Datei oder ändert sich die Installationsdatei, werden Bereitstellungen unterbrochen, bis jemand den neuen Stand übernimmt.'));
+      on ? h('p.muted.small', { style: { margin: '8px 0 0' } }, 'POCKET KNIFE merkt sich Größe, Datum und Fingerabdruck der Dateien. Fehlt eine Datei oder ändert sich die Installationsdatei, werden Bereitstellungen unterbrochen, bis jemand den neuen Stand übernimmt.')
+        : h('p.muted.small', { style: { margin: '8px 0 0' } }, tr('Datei zurücklegen oder mit „Datei suchen …“ den neuen Ort übernehmen – danach „Jetzt prüfen“.')));
   }
   draw(p.integrity);
   return box;

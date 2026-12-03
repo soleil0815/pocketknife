@@ -380,7 +380,7 @@ def public(res):
     """Only the fields for the UI (never the list of all paths of a package)."""
     if not res:
         return res
-    return {k: res.get(k) for k in ("state", "issues", "at", "total")}
+    return {k: res.get(k) for k in ("state", "issues", "at", "total", "light") if k != "light" or res.get("light")}
 
 
 def store(pid, res):
@@ -393,7 +393,13 @@ def store(pid, res):
     except ValueError:
         old = {}
     db.ex("UPDATE packages SET integrity=? WHERE id=?", (json.dumps(public(res), ensure_ascii=False), pid))
-    if res["state"] in ("broken", "warn") and (old.get("state") != res["state"] or summary(old).lower() != summary(res).lower()):
+    if res.get("light"):
+        # 2.64.2: break check off - only missing files are reported
+        if res["state"] == "broken" and (old.get("state") != "broken" or summary(old).lower() != summary(res).lower()):
+            pklog.warn("deploy", f"Paket „{row['name']}“: Dateien im Repository fehlen – {summary(res)}. Bereitstellungen starten nicht.")
+        elif res["state"] != "broken" and old.get("state") == "broken" and old.get("light"):
+            pklog.info("deploy", f"Paket „{row['name']}“: Repository-Dateien wieder vollständig.")
+    elif res["state"] in ("broken", "warn") and (old.get("state") != res["state"] or summary(old).lower() != summary(res).lower()):
         fn = pklog.warn if res["state"] == "broken" else pklog.info
         fn("deploy", f"Paket „{row['name']}“: {'Bruch' if res['state'] == 'broken' else 'Abweichung'} im Repository – "
                      f"{summary(res)}.")
@@ -413,9 +419,49 @@ def enabled(pid):
 OFF = {"state": "off", "issues": [], "total": 0}
 
 
-def _store_off(pid):
-    db.ex("UPDATE packages SET integrity=? WHERE id=? AND COALESCE(json_extract(integrity, '$.state'), '') != 'off'",
-          (json.dumps({**OFF, "at": util.now()}), pid))
+def presence(p, live=True, snap=None):
+    """2.64.2: without the break check only this (like PDQ): is every file/folder the package names still there?
+    No size, date or fingerprint. Missing → state "broken" (yellow mark, the run does not start), else "off"."""
+    res = {**OFF, "at": util.now(), "live": live, "light": True}
+    rs = refs(p)
+    if not rs:
+        return res
+    snap = snap or _Snap(live)
+    if not snap.ok():
+        return res  # index not read yet: say nothing (the run checks directly on the share)
+    issues = []
+    for rel, kind, main in rs:
+        try:
+            if kind == "auto":
+                if snap.kind(rel) is None:
+                    issues.append(_issue("missing", rel, main, "broken", note="Quelle der Dateikopie fehlt"))
+            elif kind == "dir":
+                if snap.tree(rel) is None:
+                    issues.append(_issue("missing", rel, main, "broken", note="Ordner fehlt"))
+            elif snap.file(rel) is None:
+                issues.append(_issue("missing", rel, main, "broken", note="fehlt"))
+        except Exception as e:  # noqa: BLE001 - not readable: no alarm, the run reports it itself
+            issues.append(_issue("unreachable", rel, main, "unknown", note=str(e)[:200]))
+    if any(x["level"] == "broken" for x in issues):
+        res.update(state="broken", issues=issues, total=len(issues))
+    elif issues:
+        res.update(issues=issues, total=len(issues))
+    return res
+
+
+def _store_off(pid, p=None, live=True, snap=None):
+    """Break check off: store only the result of the presence check (missing files)."""
+    from . import deploy
+    if p is None:
+        row = db.q1("SELECT * FROM packages WHERE id=?", (pid,))
+        if not row:
+            return {**OFF, "at": util.now()}
+        p = deploy.row_to_package(row)
+    res = presence(p, live=live, snap=snap)
+    if res["state"] == "broken" and not live:
+        res = presence(p, live=True)  # a stale index must not raise a false alarm
+    store(pid, res)
+    return res
 
 
 def check_package(pid, live=True, who="automatisch", queue_new=False):
@@ -424,8 +470,7 @@ def check_package(pid, live=True, who="automatisch", queue_new=False):
     if not row:
         return None
     if not _on(row):
-        _store_off(pid)
-        return {**OFF, "at": util.now()}
+        return _store_off(pid, deploy.row_to_package(row), live=live)
     with _pkg_lock(pid):
         res = evaluate(deploy.row_to_package(row), live=live, adopt=True, hash_now=live, who=who, queue_new=queue_new)
         store(pid, res)
@@ -466,7 +511,10 @@ def check_all(live=None):
     m0 = _state["moves"]
     for row in db.q("SELECT * FROM packages"):
         if not _on(row):
-            _store_off(row["id"])
+            try:
+                _store_off(row["id"], deploy.row_to_package(row), live=live, snap=snap)
+            except Exception:  # noqa: BLE001
+                pass
             continue
         pkg = deploy.row_to_package(row)
         with _pkg_lock(row["id"]):
@@ -645,10 +693,16 @@ def guard(pkg, package_id=None, name=None):
     Returns the result (deviations of level "warn" allow the run). The result is NOT stored on the
     package – pkg may be a subset (repeating individual steps) or an old state.
     2.64.0: only for packages with the break check switched on (without a package: off)."""
-    if not enabled(package_id):
-        return {**OFF, "at": util.now()}
-    res = evaluate(pkg, live=True, adopt=True, hash_now=True)
     nm = name or pkg.get("name") or "?"
+    if not enabled(package_id):
+        # 2.64.2: without the break check only: are all files there? (like PDQ - no size/date/fingerprint)
+        res = presence(pkg, live=True)
+        if res["state"] == "broken":
+            bad = {"issues": [x for x in res["issues"] if x["level"] == "broken"], "total": None}
+            raise IntegrityError(f"Nicht gestartet – Paket „{nm}“: Dateien im Repository fehlen ({summary(bad)}). "
+                                 "Bitte die Datei zurücklegen oder im Paket „Datei suchen …“ wählen.", nm, res["issues"])
+        return res
+    res = evaluate(pkg, live=True, adopt=True, hash_now=True)
     # Audit 2.29: main file with a different modification date whose hash was not finished before the start → do not
     # simply let it run (same-size, swapped file); the hash is finished in the background
     # Only the installation file itself (not every file of a copied folder – a freshly copied folder would otherwise have
