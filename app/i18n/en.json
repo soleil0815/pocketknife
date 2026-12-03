@@ -6905,5 +6905,16 @@
  "winget-Cache-Paket mit eigenen Schritten": "winget cache package with own steps",
  "„Jetzt ausführen“ bzw. „Auswahl erneut versorgen“ versucht {0} davon sofort – ohne Wartezeit und Fehlversuchsgrenze.": "“Run now” or “Re-serve selected” tries {0} of them at once – without the wait and the limit of failed attempts.",
  "Automatisch aus dem winget-Katalog ({0}) – der Installationsschritt wird bei jeder neuen Version neu erzeugt; eigene Schritte in Vorbereitung und Abschluss bleiben erhalten.": "Automatically from the winget catalog ({0}) – the installation step is created again for every new version; own steps in Preparation and Finalize are kept.",
- "winget-Zuordnung nicht eindeutig": "winget mapping not unique"
+ "winget-Zuordnung nicht eindeutig": "winget mapping not unique",
+ "Repository: „{0}“ gelöscht (lag im Ordner von {1}).": "Repository: “{0}” deleted (was in the folder of {1}).",
+ "{0} liegt im Ordner von {1}. Kein Schritt nennt diese Datei, der Ordner wird aber beim Verteilen ganz mitkopiert.": "{0} is in the folder of {1}. No step names this file, but the whole folder is copied when distributing.",
+ "Diese Endungen lassen sich im Repository zusätzlich im Texteditor öffnen (nur Textdateien bis 2 MB). Immer möglich:": "These extensions can also be opened in the repository text editor (text files up to 2 MB only). Always possible:",
+ "Endungen ohne Punkt, durch Komma getrennt. Hauptadmins dürfen alles hochladen. Immer erlaubt:": "Extensions without a dot, separated by commas. Main admins may upload everything. Always allowed:",
+ "Trotzdem löschen": "Delete anyway",
+ "Trotzdem löschen? Das Paket verteilt den Ordner danach ohne diese Datei.": "Delete anyway? The package then distributes the folder without this file.",
+ "Zusätzliche Dateitypen für OU-Admins": "Additional file types for OU admins",
+ "Zusätzliche Dateitypen für den Texteditor": "Additional file types for the text editor",
+ "msi, msp, msu, mst, exe, cmd, bat, ps1, psm1, psd1, vbs, reg, zip, 7z, cab, msix, msixbundle, appx, appxbundle, ini, inf, cat, sys, dll, xml, json, txt, cfg, config, conf, lic, cer, crt, iso, wim, dat, bin, ico, png": null,
+ "z. B. ovpn, rdp": "e.g. ovpn, rdp",
+ "z. B. tpl, rules": "e.g. tpl, rules"
 }

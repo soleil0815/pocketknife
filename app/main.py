@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 
-from . import (access, backup, cfgexport, health, inuse, labels, labelprint, recent, gphistory, clientfiles, loadstats, integrity, kiosk, news, pkgexport, repofiles, sso, customreports, mailer, notify, diskusage, kerberos, presence, tls, actions, ad, auth, guard, profiles, remote_desktop, scanners, tools, uninstall, collections_, config, db, deploy, inventory, pklog, remote, reports, scheduler,
+from . import (access, backup, cfgexport, health, inuse, labels, labelprint, recent, gphistory, clientfiles, loadstats, integrity, kiosk, news, pkgexport, repoedit, repofiles, sso, customreports, mailer, notify, diskusage, kerberos, presence, tls, actions, ad, auth, guard, profiles, remote_desktop, scanners, tools, uninstall, collections_, config, db, deploy, inventory, pklog, remote, reports, scheduler,
                schedules, steps, util, winget, wingetcache)
 
 
@@ -54,6 +54,11 @@ async def lifespan(_app):
             db.ex("PRAGMA wal_checkpoint(TRUNCATE)")
     except Exception as e:  # noqa: BLE001
         pklog.warn("system", f"Zusatzdaten nicht bereinigt: {e}")
+    if not db.val("SELECT value FROM settings WHERE key='upload_types_2633'"):
+        # 2.63.3: the standard upload types are fixed now - the setting keeps only the additional ones
+        db.ex("INSERT OR REPLACE INTO settings(key, value) VALUES('upload_types_2633', '1')")
+        cur = repofiles.extra_types("repo_upload_types")
+        db.set_setting("repo_upload_types", ",".join(x for x in dict.fromkeys(cur) if x not in set(repofiles.UPLOAD_TYPES)))
     winget.load()
     if winget.status()["loaded"] and not db.val("SELECT value FROM settings WHERE key='msix_rematch_2412'"):
         # 2.41.2: MSIX entries only via package family name - correct the assignments once (e.g. "Notepad++" 1.0.0.0)
@@ -3067,7 +3072,8 @@ def api_repository_info(path: str = "", user=U):
     scoped = access.scoped(user)
     roots = repofiles.roots(user)
     out = {"max_mb": db.setting("repo_upload_max_mb"), "chunk": repofiles.CHUNK, "scoped": bool(scoped),
-           "types": db.setting("repo_upload_types") if scoped else "", "roots": roots, "tenants": []}
+           "types": ",".join(repofiles.upload_types()) if scoped else "", "roots": roots, "tenants": [],
+           "text_types": repoedit.text_types()}
     if scoped:
         for t in access.build_tenants(user):
             f = repofiles.norm(t.get("repo_folder"))
@@ -3187,7 +3193,7 @@ def api_repository_move(data: dict = Body(...), user=U):
 @app.post("/api/repository/delete")
 def api_repository_delete(data: dict = Body(...), user=U):
     items = [str(x) for x in (data.get("items") or [])][:2000]
-    return _repo_call(user, repofiles.delete, user, items)
+    return _repo_call(user, repofiles.delete, user, items, bool(data.get("force")))
 
 
 @app.post("/api/repository/upload")
@@ -4341,12 +4347,13 @@ def api_settings_save(data: dict = Body(...), user=U):
                 _err(e)
         if k == "toast_sender":
             v = re.sub(r"[\x00-\x1f<>]", "", str(v or "")).strip()[:60]
-        if k == "repo_upload_types":
-            # 2.27: allowed file types for uploads by OU admins - extensions without a dot, separated by comma
+        if k in ("repo_upload_types", "repo_edit_types"):
+            # 2.27: ADDITIONAL file types (2.63.3: the standard types are fixed) - extensions without a dot, separated by comma
             parts = [x.strip().lower().lstrip(".") for x in re.split(r"[,;\s]+", str(v or "")) if x.strip()]
             if any(not re.match(r"^[a-z0-9]{1,12}$", x) for x in parts) or len(parts) > 200:
                 _err("Dateitypen: Endungen wie msi, exe, zip – durch Komma getrennt.")
-            v = ",".join(dict.fromkeys(parts))
+            fixed = set(repofiles.UPLOAD_TYPES) if k == "repo_upload_types" else repoedit.TEXT_EXT
+            v = ",".join(x for x in dict.fromkeys(parts) if x not in fixed)
         if k == "dns_servers":
             v = ", ".join(x.strip() for x in str(v or "").replace(";", ",").split(",") if x.strip())
             if len(v) > 500 or any(not re.match(r"^[A-Za-z0-9.\-:]+$", x) for x in v.split(", ") if x):

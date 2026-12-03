@@ -7102,7 +7102,11 @@ async function viewSettings() {
     h('div.form',
       field('Größte Datei (MB)', n('repo_upload_max_mb', { min: 1, max: 102400 }), 'Gilt für alle.'),
       field('Kontingent je Mandant (MB)', n('repo_tenant_quota_mb', { min: 0 }), 'Standard für Mandanten ohne eigenes Kontingent; 0 = unbegrenzt. Gilt für Uploads von OU-Admins.'),
-      field('Dateitypen für OU-Admins', t('repo_upload_types', { style: { width: '100%' } }), 'Endungen ohne Punkt, durch Komma getrennt. Hauptadmins dürfen alles hochladen.'))));
+      // 2.63.3: the standard types are fixed and cannot be deleted by accident - the fields only ADD types
+      field('Zusätzliche Dateitypen für OU-Admins', t('repo_upload_types', { style: { width: '100%' }, placeholder: 'z. B. ovpn, rdp' }),
+        h('span', tr('Endungen ohne Punkt, durch Komma getrennt. Hauptadmins dürfen alles hochladen. Immer erlaubt:'), ' ', h('span.mono', 'msi, msp, msu, mst, exe, cmd, bat, ps1, psm1, psd1, vbs, reg, zip, 7z, cab, msix, msixbundle, appx, appxbundle, ini, inf, cat, sys, dll, xml, json, txt, cfg, config, conf, lic, cer, crt, iso, wim, dat, bin, ico, png'))),
+      field('Zusätzliche Dateitypen für den Texteditor', t('repo_edit_types', { style: { width: '100%' }, placeholder: 'z. B. tpl, rules' }),
+        h('span', tr('Diese Endungen lassen sich im Repository zusätzlich im Texteditor öffnen (nur Textdateien bis 2 MB). Immer möglich:'), ' ', h('span.mono', [...REPO_TEXT_EXT].sort().join(', ')))))));
   const exclInfo = h('p.muted', 'Wird geladen …');
   GET('/api/software/exclusions').then((d) => exclInfo.replaceChildren(d.rules.length
     ? `${plural(d.rules.length, 'Ausnahme', 'Ausnahmen')}: ${d.rules.slice(0, 6).map((r) => r.pattern).join(', ')}${d.rules.length > 6 ? ' …' : ''}`
@@ -9574,6 +9578,8 @@ function repoPickFolder(start) {
 
 async function viewRepository(_parts, params) {
   const info = await GET('/api/repository/info').catch((e) => ({ error: e.message }));
+  // 2.63.3: fixed text types + the additional ones from the settings
+  if (info && Array.isArray(info.text_types)) info.text_types.forEach((x) => REPO_TEXT_EXT.add(String(x).toLowerCase()));
   const admin = !isOU();
   setTop('Repository', 'Installationsdateien für Pakete – hochladen, Ordner anlegen, umbenennen, verschieben, löschen. Pfade in Paketen werden beim Verschieben automatisch angepasst.',
     admin ? btn('Repository umstrukturieren …', () => repoRestructureDlg(() => load(cur)), { icon: 'folder', title: tr('Viele Ordner auf einmal in einen neuen Hauptordner verschieben – mit Vorschau, Sicherung und Zurückdrehen bei einem Fehler') }) : null);
@@ -9730,7 +9736,15 @@ async function viewRepository(_parts, params) {
     if (!(await confirmDlg(fmtT('{0} im Repository endgültig löschen? Ordner werden mit ihrem Inhalt gelöscht. Das lässt sich nicht rückgängig machen.',
       names.length === 1 ? `„${names[0]}“` : fmtT('{0} Einträge', names.length)), 'Löschen', true))) return;
     try { await POST('/api/repository/delete', { items: sel.map((x) => x.path) }); toast(tr('Gelöscht'), 'ok'); }
-    catch (e) { if (e.status === 409) repoBlockedDlg(e, 'Löschen nicht möglich'); else toast(e.message, 'err'); }
+    catch (e) {
+      // 2.63.3: only lies in a folder a package copies (no step names it) - delete after asking
+      if (e.status === 409 && e.info && e.info.confirm) {
+        if (await confirmDlg(`${e.message} ${tr('Trotzdem löschen? Das Paket verteilt den Ordner danach ohne diese Datei.')}`, 'Trotzdem löschen', true)) {
+          try { await POST('/api/repository/delete', { items: sel.map((x) => x.path), force: true }); toast(tr('Gelöscht'), 'ok'); }
+          catch (e2) { if (e2.status === 409) repoBlockedDlg(e2, 'Löschen nicht möglich'); else toast(e2.message, 'err'); }
+        }
+      } else if (e.status === 409) repoBlockedDlg(e, 'Löschen nicht möglich'); else toast(e.message, 'err');
+    }
     load(cur, true);
   }
 
@@ -9795,7 +9809,8 @@ async function viewRepository(_parts, params) {
 // 2.49.0: Text editor for script and text files in the repository. Saving confirms the new content for the integrity
 // check right away (no "break"), keeps encoding and line endings, refuses to overwrite a file someone changed meanwhile.
 const REPO_TEXT_EXT = new Set(['txt', 'log', 'md', 'csv', 'ps1', 'psm1', 'psd1', 'ps1xml', 'cmd', 'bat', 'vbs', 'js', 'wsf', 'reg', 'ini', 'inf',
-  'cfg', 'conf', 'config', 'xml', 'json', 'yml', 'yaml', 'iss', 'nsi', 'properties', 'manifest', 'lst', 'ahk', 'sh', 'py']);
+  'cfg', 'conf', 'config', 'xml', 'json', 'yml', 'yaml', 'iss', 'nsi', 'properties', 'manifest', 'lst', 'ahk', 'sh', 'py',
+  'ovpn', 'rdp', 'url', 'toml', 'sql', 'htm', 'html', 'css', 'xaml', 'ica', 'nfo', 'env', 'psc1', 'vpn']);
 function repoEditable(r) {
   if (!r || r.dir || r.link) return false;
   const n = String(r.name || '');

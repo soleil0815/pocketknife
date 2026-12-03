@@ -2,6 +2,24 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.63.3",
+   "date": "2026-12-03",
+   "items": [
+    {
+     "kind": "improved",
+     "audience": "admin",
+     "de": "Der Texteditor im Repository öffnet jetzt auch OpenVPN-Profile (.ovpn) und weitere Textdateien. Die Standard-Dateitypen sind fest eingebaut; in den Einstellungen tragen Sie nur noch zusätzliche Endungen ein – für OU-Admins und für den Editor getrennt.",
+     "en": "The repository text editor now also opens OpenVPN profiles (.ovpn) and more text files. The standard file types are built in; in the settings you only enter additional extensions – separately for OU admins and for the editor."
+    },
+    {
+     "kind": "fixed",
+     "audience": "admin",
+     "de": "Eine Datei, die nur in einem Paketordner liegt und von keinem Schritt genannt wird, lässt sich jetzt nach Rückfrage löschen – vorher hieß es immer „wird noch benutzt“.",
+     "en": "A file that only lies in a package folder and is not named by any step can now be deleted after asking – before, it always said “still in use”."
+    }
+   ]
+  },
+  {
    "version": "2.63.2",
    "date": "2026-12-02",
    "items": [

@@ -26,7 +26,9 @@ MAX_BYTES = 2 * 1024 * 1024
 HISTORY_KEEP = 10
 HISTORY_MAX_ROWS = 3000
 TEXT_EXT = {"txt", "log", "md", "csv", "ps1", "psm1", "psd1", "ps1xml", "cmd", "bat", "vbs", "js", "wsf", "reg", "ini", "inf",
-            "cfg", "conf", "config", "xml", "json", "yml", "yaml", "iss", "nsi", "properties", "manifest", "lst", "ahk", "sh", "py"}
+            "cfg", "conf", "config", "xml", "json", "yml", "yaml", "iss", "nsi", "properties", "manifest", "lst", "ahk", "sh", "py",
+            # 2.63.3
+            "ovpn", "rdp", "url", "toml", "sql", "htm", "html", "css", "xaml", "ica", "nfo", "env", "ps1xml", "psc1", "vpn"}
 SCRIPT_EXT = {"ps1", "psm1", "psd1", "cmd", "bat", "vbs", "js", "wsf", "reg", "ahk", "sh", "py"}
 ENCODINGS = {"utf-8": "UTF-8", "utf-8-sig": "UTF-8 mit BOM", "utf-16-le": "UTF-16 LE", "utf-16-be": "UTF-16 BE", "cp1252": "ANSI (Windows-1252)"}
 _BOM = {"utf-8-sig": b"\xef\xbb\xbf", "utf-16-le": b"\xff\xfe", "utf-16-be": b"\xfe\xff"}
@@ -36,8 +38,13 @@ def _ext(rel):
     return b.rsplit(".", 1)[-1].lower() if "." in b else ""
 
 
+def text_types():
+    """2.63.3: fixed text types + the additional ones from the settings ("repo_edit_types")."""
+    return sorted(TEXT_EXT | set(repofiles.extra_types("repo_edit_types")))
+
+
 def editable(rel):
-    return _ext(rel) in TEXT_EXT
+    return _ext(rel) in TEXT_EXT or _ext(rel) in set(repofiles.extra_types("repo_edit_types"))
 
 
 def decode(raw):

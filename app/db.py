@@ -327,8 +327,8 @@ DEFAULT_SETTINGS = {
     "repo_upload_max_mb": 4096, "repo_tenant_quota_mb": 0,
     # 2.28: notice of new versions (the server asks GitHub once a day; token encrypted as "update_token")
     "update_check_enabled": 1, "update_repo": "soleil0815/pocketknife",
-    "repo_upload_types": "msi,msp,msu,mst,exe,cmd,bat,ps1,psm1,psd1,vbs,reg,zip,7z,cab,msix,msixbundle,appx,appxbundle,"
-                         "ini,inf,cat,sys,dll,xml,json,txt,cfg,config,conf,lic,cer,crt,iso,wim,dat,bin,ico,png",
+    # 2.63.3: only ADDITIONAL types - the standard types are fixed (repofiles.UPLOAD_TYPES / repoedit.TEXT_EXT)
+    "repo_upload_types": "", "repo_edit_types": "",
     "integrity_full_enabled": 1, "integrity_full_start": 1, "integrity_full_end": 6, "integrity_full_mbps": 50,
     "toast_enabled": 1, "toast_sender": "Softwareverteilung", "toast_language": "de", "toast_compat": 0,
     "winget_auto_refresh": 1,
