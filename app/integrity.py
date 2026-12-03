@@ -401,11 +401,31 @@ def store(pid, res):
         pklog.info("deploy", f"Paket „{row['name']}“: Repository-Dateien wieder in Ordnung.")
 
 
+def _on(row):
+    """2.64.0: the break check runs only for packages where it is switched on (default off)."""
+    return bool(row and row.get("integrity_check"))
+
+
+def enabled(pid):
+    return _on(db.q1("SELECT integrity_check FROM packages WHERE id=?", (pid,)) if pid else None)
+
+
+OFF = {"state": "off", "issues": [], "total": 0}
+
+
+def _store_off(pid):
+    db.ex("UPDATE packages SET integrity=? WHERE id=? AND COALESCE(json_extract(integrity, '$.state'), '') != 'off'",
+          (json.dumps({**OFF, "at": util.now()}), pid))
+
+
 def check_package(pid, live=True, who="automatisch", queue_new=False):
     from . import deploy
     row = db.q1("SELECT * FROM packages WHERE id=?", (pid,))
     if not row:
         return None
+    if not _on(row):
+        _store_off(pid)
+        return {**OFF, "at": util.now()}
     with _pkg_lock(pid):
         res = evaluate(deploy.row_to_package(row), live=live, adopt=True, hash_now=live, who=who, queue_new=queue_new)
         store(pid, res)
@@ -445,6 +465,9 @@ def check_all(live=None):
     used, t0 = set(), util.now()
     m0 = _state["moves"]
     for row in db.q("SELECT * FROM packages"):
+        if not _on(row):
+            _store_off(row["id"])
+            continue
         pkg = deploy.row_to_package(row)
         with _pkg_lock(row["id"]):
             res = evaluate(pkg, live=live, adopt=live, snap=snap)
@@ -620,7 +643,10 @@ NEUTRAL = "Unterbrochen – Dateien des Pakets im Repository haben sich geänder
 def guard(pkg, package_id=None, name=None):
     """Before a deployment: check directly on the share. Break → IntegrityError (the run does not start).
     Returns the result (deviations of level "warn" allow the run). The result is NOT stored on the
-    package – pkg may be a subset (repeating individual steps) or an old state."""
+    package – pkg may be a subset (repeating individual steps) or an old state.
+    2.64.0: only for packages with the break check switched on (without a package: off)."""
+    if not enabled(package_id):
+        return {**OFF, "at": util.now()}
     res = evaluate(pkg, live=True, adopt=True, hash_now=True)
     nm = name or pkg.get("name") or "?"
     # Audit 2.29: main file with a different modification date whose hash was not finished before the start → do not

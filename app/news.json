@@ -2,6 +2,18 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.64.0",
+   "date": "2026-12-03",
+   "items": [
+    {
+     "kind": "improved",
+     "audience": "admin",
+     "de": "Die Bruchprüfung der Repository-Dateien ist jetzt standardmäßig aus und lässt sich je Paket einschalten – im Paket unter „Repository-Dateien“, z. B. für besonders wichtige Pakete. Alle anderen Pakete melden nie mehr „Bruch“ und werden nicht mehr unterbrochen.",
+     "en": "The break check of the repository files is now off by default and can be switched on per package – in the package under “Repository files”, e.g. for especially important packages. All other packages never report a “break” again and are no longer interrupted."
+    }
+   ]
+  },
+  {
    "version": "2.63.3",
    "date": "2026-12-03",
    "items": [

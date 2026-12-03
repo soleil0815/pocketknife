@@ -50,6 +50,22 @@ def test(name):
     return deco
 
 
+def integrity_on(fn):
+    """2.64.0: the break check is off by default - tests of the check itself switch it on for every package."""
+    import functools
+
+    @functools.wraps(fn)
+    def run():
+        from app import integrity
+        old = integrity._on
+        integrity._on = lambda row: True
+        try:
+            return fn()
+        finally:
+            integrity._on = old
+    return run
+
+
 def must_fail(fn, *a, contains=""):
     try:
         fn(*a)
@@ -3055,6 +3071,7 @@ def _():
 
 
 @test("2.26 Integrity check: record the state, detect changed/missing/new files, interrupt the run, accept the new state, full check, OU view")
+@integrity_on
 def _():
     import tempfile as _tf
     import time as _time
@@ -3308,6 +3325,7 @@ def _():
 
 
 @test("2.27 Repository via the UI: tenant folders automatic, upload in chunks (resume, limits), protection of used files, moving with path adjustment and rollback, duplicate lock (also between tenants), repair by fingerprint")
+@integrity_on
 def _():
     import hashlib
     import secrets
@@ -3791,6 +3809,7 @@ def _():
 
 
 @test("2.29 Audit logic: exception collection missing/broken = package skipped (never \"everywhere\"), conditions protect against deletion, interrupted schedule uses up no repetitions, hanging \"waiting\" runs, tenant at start, unambiguous collections on import")
+@integrity_on
 def _():
     from app import deploy, pkgexport, schedules, steps as stp, integrity
     db.ex("INSERT OR IGNORE INTO computers(id, name, online, winrm) VALUES(291, 'PC-291', 1, 1)")
@@ -6593,6 +6612,7 @@ def _():
 
 
 @test("2.35.3 winget cache: ZIP with installer inside (extracted, never outside), \"do not require catalog checksum\" (addresses without version like Google Chrome)")
+@integrity_on
 def _():
     import hashlib as _h, io as _io, sqlite3 as _sq, tempfile as _tf, json as _j, zipfile as _zf
     from app import wingetcache as wc, winget, config
@@ -7949,6 +7969,7 @@ def _():
 
 
 @test("2.49.0 Repository text editor: encodings and line endings kept, conflict check, integrity takes over the new state (no break), earlier versions, OU scope, only text files")
+@integrity_on
 def _():
     import hashlib as _hl
     import tempfile as _tf
@@ -8274,6 +8295,7 @@ def _():
 
 
 @test("2.50.2 Repository upload replaces a file packages use after asking: packages use the new file, its fingerprint is the confirmed state (no break), identifiers refreshed; deleting stays blocked")
+@integrity_on
 def _():
     import hashlib as _hl
     import tempfile as _tf
@@ -12864,6 +12886,7 @@ def _():
         winget.load()
 
 @test("2.63.3 repository: .ovpn and other text types open in the editor, additional types in an own field (standard types fixed); a file that only lies in a package folder can be deleted after asking, without a break")
+@integrity_on
 def _():
     import tempfile as _tf
     from app import deploy, integrity, remote, repoedit, repofiles
@@ -12949,6 +12972,58 @@ def _():
         db.set_setting("repo_path", old_repo or "")
         db.set_setting("repo_upload_types", old_up)
         db.set_setting("repo_edit_types", old_ed)
+        remote.repo_cache_clear()
+
+@test("2.64.0 break check per package, off by default: no check and no stop while off; switching on takes the current state and detects changes; switching off again")
+def _():
+    import tempfile as _tf
+    import time as _time
+    from app import deploy, integrity, remote
+    from app import main as _m
+    admin = {"username": "haupt", "scope": None}
+    root = _tf.mkdtemp(prefix="pk-264-", dir=TMP)
+    os.makedirs(os.path.join(root, "App"))
+    open(os.path.join(root, "App", "setup.exe"), "wb").write(b"MZ" + b"a" * 64)
+    open(os.path.join(root, "App", "extra.txt"), "wb").write(b"x")
+    old_repo = db.setting("repo_path")
+    db.set_setting("repo_path", root)
+    remote.repo_cache_clear()
+    pid = None
+    try:
+        v = _m._pkg_values({"name": "Bruch 264", "steps": {"main": [{"type": "install", "source": "file", "folder": "App",
+                                                                  "install_file": "setup.exe", "install_type": "exe"}]}}, user=admin)
+        cols = deploy.PKG_FIELDS + ["created_at", "updated_at"]
+        pid = db.ex(f"INSERT INTO packages({', '.join(cols)}) VALUES({', '.join('?' * len(cols))})",
+                    tuple(v[k] for k in deploy.PKG_FIELDS) + (util.now(), util.now()))
+        pkg = deploy.row_to_package(db.q1("SELECT * FROM packages WHERE id=?", (pid,)))
+        # off by default: state "off", no stop even if the installation file changes or a file disappears
+        assert not integrity.enabled(pid) and integrity.check_package(pid)["state"] == "off"
+        assert _m.api_package(pid, user=admin)["integrity_check"] == 0
+        os.remove(os.path.join(root, "App", "extra.txt"))
+        assert integrity.guard(pkg, package_id=pid)["state"] == "off"
+        integrity.check_all(live=True)
+        assert json.loads(db.val("SELECT integrity FROM packages WHERE id=?", (pid,)))["state"] == "off"
+        # switch on: the current content is the confirmed state
+        r = _m.api_package_integrity_enable(pid, {"on": True}, user=admin)
+        assert r["on"] is True and r["integrity"]["state"] in ("ok", "warn"), r
+        integrity.process_queue(seconds=30)
+        assert integrity.guard(pkg, package_id=pid)["state"] != "broken"
+        _time.sleep(1.1)
+        open(os.path.join(root, "App", "setup.exe"), "wb").write(b"MZ" + b"b" * 80)
+        remote.repo_cache_clear()
+        must_fail(lambda: integrity.guard(pkg, package_id=pid), contains="Unterbrochen")
+        assert integrity.check_package(pid)["state"] == "broken"
+        # switch off again: runs, no break shown
+        r = _m.api_package_integrity_enable(pid, {"on": False}, user=admin)
+        assert r["on"] is False and r["integrity"]["state"] == "off"
+        assert integrity.guard(pkg, package_id=pid)["state"] == "off"
+        js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "app.js"), encoding="utf-8").read()
+        assert "/integrity/enable" in js and "Bruchprüfung für dieses Paket" in js
+        assert ("POST", "/api/packages/{pid}/integrity/enable") in __import__("app.access", fromlist=["ROUTES"]).ROUTES
+    finally:
+        if pid:
+            db.ex("DELETE FROM packages WHERE id=?", (pid,))
+        db.set_setting("repo_path", old_repo or "")
         remote.repo_cache_clear()
 
 

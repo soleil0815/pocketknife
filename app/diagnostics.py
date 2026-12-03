@@ -676,6 +676,9 @@ def _inuse(since):
                                       "AND finished_at >= ?", (inuse.PREFIX + "%", since), 0),
         "packages_with_in_use_procs": db.val("SELECT COUNT(*) FROM packages WHERE COALESCE(in_use_procs, '') <> ''", default=0),
         "packages_in_use_ignore": db.val("SELECT COUNT(*) FROM packages WHERE in_use_ignore=1", default=0),
+        # 2.64.0: break check only for packages switched on
+        "packages_break_check_on": db.val("SELECT COUNT(*) FROM packages WHERE COALESCE(integrity_check, 0) = 1", default=0),
+        "packages_break_check_off": db.val("SELECT COUNT(*) FROM packages WHERE COALESCE(integrity_check, 0) = 0", default=0),
         "schedules_without_lock": db.val("SELECT COUNT(*) FROM schedules WHERE json_extract(options, '$.in_use_wait')=0",
                                          default=0),
     }
@@ -990,6 +993,7 @@ Dateien
                        Änderungen im Texteditor des Repositorys (Anzahl, Dateien, Kodierung – nie Inhalte),
                        per Hochladen ersetzte benutzte Dateien (Anzahl, betroffene Pakete),
                        nach Rückfrage gelöschte Dateien aus Paketordnern, Anzahl zusätzlicher Dateitypen,
+                       Pakete mit ein- bzw. ausgeschalteter Bruchprüfung,
                        Hinweise zu eigenem PowerShell-Code (Prüfungen, Funde je Art inkl.
                        Select-Object -First – nie der Code),
                        abgestürzte Programme in Schritten/Tools (Anzahl, davon „Fenster als SYSTEM“,

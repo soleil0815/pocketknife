@@ -4460,9 +4460,28 @@ function integrityBox(p, editable, onChange) {
   function draw(ig) {
     const st = ig && INTEG[ig.state];
     const rows = (ig && ig.issues || []).filter((x) => x.level !== 'unknown' || x.note);
+    // 2.64.0: the break check is off by default - switched on per package (e.g. for very important ones)
+    const on = !!p.integrity_check;
+    const sw = h('input', { type: 'checkbox', checked: on, disabled: !editable || !p.id });
+    sw.onchange = async () => {
+      const want = sw.checked;
+      if (want && !(await confirmDlg(tr('Bruchprüfung einschalten? Der jetzige Inhalt der Repository-Dateien gilt dann als richtig. Ändert sich danach eine Datei außerhalb von POCKET KNIFE oder fehlt eine, werden Bereitstellungen dieses Pakets unterbrochen, bis jemand den neuen Stand übernimmt.'), 'Einschalten'))) { sw.checked = false; return; }
+      const r = await run(() => POST(`/api/packages/${p.id}/integrity/enable`, { on: want }));
+      if (!r) { sw.checked = !want; return; }
+      p.integrity_check = r.on ? 1 : 0; p.integrity = r.integrity;
+      draw(r.integrity); onChange && onChange(r.integrity);
+    };
+    const swRow = h('div', { style: { margin: '0 0 8px' } },
+      h('label.chk', { style: { display: 'inline-flex', gap: '6px', alignItems: 'center', whiteSpace: 'nowrap' } }, sw, h('b', tr('Bruchprüfung für dieses Paket'))),
+      h('div.muted.small', tr('Unterbricht Bereitstellungen, wenn Dateien im Repository fehlen oder außerhalb von POCKET KNIFE geändert wurden. Standard: aus.')));
+    if (!on) {
+      box.replaceChildren(h('h3', { style: { margin: '0 0 6px' } }, 'Repository-Dateien'), swRow,
+        h('div.muted.small', tr('Die Bruchprüfung ist für dieses Paket aus – Bereitstellungen laufen mit dem, was gerade im Repository liegt.')));
+      return;
+    }
     box.replaceChildren(
-      h('h3', { style: { margin: '0 0 6px' } }, 'Repository-Dateien'),
-      !ig || !ig.state ? h('div.muted.small', 'Dieses Paket benutzt keine Dateien aus dem Repository (oder wurde noch nicht geprüft).')
+      h('h3', { style: { margin: '0 0 6px' } }, 'Repository-Dateien'), swRow,
+      !ig || !ig.state || ig.state === 'off' ? h('div.muted.small', 'Dieses Paket benutzt keine Dateien aus dem Repository (oder wurde noch nicht geprüft).')
         : h('div', h('div.row', { style: { gap: '8px', alignItems: 'center' } }, integBadge(ig), h('b', tr(st[2]))),
           ig.at ? h('div.muted.small', fmtT('Geprüft: {0}', fmtDate(ig.at))) : null,
           rows.length ? h('table.tbl', { style: { width: '100%', marginTop: '8px', tableLayout: 'fixed' } },
@@ -7089,6 +7108,7 @@ async function viewSettings() {
   })();
   // 2.26 Break check: full check of the fingerprints (the quick check every 5 minutes and before every run always runs)
   const integCard = h('div.card', h('div.card-h', h('h2', 'Bruchprüfung der Pakete')), h('div.card-b',
+    h('p', { style: { marginTop: 0 } }, h('b', tr('Ab 2.64.0 ist die Bruchprüfung standardmäßig aus.')), ' ', tr('Sie wirkt nur bei Paketen, bei denen sie im Paket unter „Repository-Dateien“ eingeschaltet ist – z. B. für besonders wichtige Pakete.')),
     h('p.muted.small', { style: { marginTop: 0 } }, 'POCKET KNIFE merkt sich Größe, Datum und Fingerabdruck (SHA-256) der Repository-Dateien, die Pakete benutzen. Alle 5 Minuten und vor jeder Bereitstellung wird geprüft, ob sie noch so da sind – fehlt eine Datei oder hat sich die Installationsdatei geändert, wird der Lauf unterbrochen, bis jemand im Paket „Neuen Stand übernehmen“ wählt.'),
     h('div.form',
       field('Vollprüfung', h('label.chk', c('integrity_full_enabled'), 'jede Datei einmal pro Woche komplett lesen (Fingerabdruck)'),
