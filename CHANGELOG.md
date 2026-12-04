@@ -2,6 +2,13 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.67.0 (04.12.2026)
+- **Schedules - choosing packages like in "Software bereitstellen":** instead of a long "+ Paket hinzufügen …" dropdown the schedule dialog has the same picker as the deploy dialog - search field at the top, tick packages, chosen ones as numbered chips, order by dragging
+- **Search field for long package lists:** nested package step, kiosk ("Paket", "Deinstallieren") and Software → "Update-Paket" get a search field above the list (typing hides what does not match, Enter takes the first hit); the list itself stays
+- Package lists for selections carry the version
+- Help (de/en)
+- **Self-test:** picker in the schedule dialog, search fields on the package lists
+
 ## pocketknife-2.66.1 (04.12.2026)
 - **Fixed - programs appeared twice in the package list since 2.66.0** (e.g. the own "Paint.NET" and its winget cache package): a cache package is only shown when no own package installs the same winget ID (a winget step install/upgrade, any package that is not a cache package). Own packages are never touched; a cache package that is already used somewhere (schedule, kiosk, nested, rule) stays visible so it can be found and replaced
 - Selection lists (schedules, kiosk, nested packages, uninstall package) mark cache packages with "(winget-Cache)" and do not offer the covered ones (an already chosen one stays)

@@ -1182,7 +1182,7 @@ Schedules are the one place for everything that is distributed or updated automa
 
 | Kind | What happens |
 |---|---|
-| **Deploy packages** | one or more saved packages, in a fixed order per computer – from 2.46 one deployment per package ("schedule name: package", chained as when deploying several packages); the schedule shows one overall result per computer (failed as soon as one package fails) |
+| **Deploy packages** | one or more saved packages, in a fixed order per computer – from 2.46 one deployment per package ("schedule name: package", chained as when deploying several packages); the schedule shows one overall result per computer (failed as soon as one package fails). From 2.67.0 packages are chosen like in "Software bereitstellen": search at the top, tick, order by dragging the chips |
 | **winget updates** | update outdated software on the targets with `winget upgrade` – all outdated or only specific winget IDs, with exceptions; one deployment per program. IDs and exceptions can be taken from the installed programs with **“Pick from the inventory …”** instead of typing them. **Own packages (from 2.63.0, on by default):** if the package list has exactly one own package with a winget step (install/update) for the program – e.g. “uninstall first, then winget” –, the schedule uses this package with all its steps in their current state instead of `winget upgrade`; the same for a winget cache package to which you added steps in Preparation or Finalize. An **update package** chosen at the program always comes first; with several matching own packages the schedule uses the standard until you choose one there. Tenant packages do not count. The **preview** shows per program which package is used |
 
 Common to both kinds:
