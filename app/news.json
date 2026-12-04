@@ -2,6 +2,18 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.67.0",
+   "date": "2026-12-04",
+   "items": [
+    {
+     "kind": "improved",
+     "audience": "admin",
+     "de": "Im Zeitplan wählen Sie Pakete jetzt wie bei „Software bereitstellen“: oben suchen, anhaken, Reihenfolge durch Ziehen. Auch die anderen langen Paketlisten (verschachteltes Paket, Kiosk, Update-Paket) haben ein Suchfeld.",
+     "en": "In schedules you now choose packages like in “Software bereitstellen”: search at the top, tick, order by dragging. The other long package lists (nested package, kiosk, update package) have a search field too."
+    }
+   ]
+  },
+  {
    "version": "2.66.1",
    "date": "2026-12-04",
    "items": [

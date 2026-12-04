@@ -13252,6 +13252,20 @@ def _():
         for x in made_p:
             db.ex("DELETE FROM packages WHERE id=?", (x,))
 
+@test("2.67.0 choosing packages: the schedule dialog uses the same picker as 'Software bereitstellen' (search, tick, order); long single package lists (nested package, kiosk, uninstall package, update package) get a search field")
+def _():
+    js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "app.js"), encoding="utf-8").read()
+    i = js.index("async function scheduleDlg(")
+    body = js[i:js.index("\nasync function ", i + 10)]
+    assert "packagePicker(pkChoices, s.packages," in body and "packages: pkPick.selected()" in body
+    assert "+ Paket hinzufügen" not in body, "no endless dropdown any more"
+    assert "function selSearch(select, placeholder = 'Paket suchen …', always = false)" in js
+    for needle in ("selSearch(sl(st, 'package_id'", "field('Paket', selSearch(pkgSel)", "field('Deinstallieren', selSearch(un)", "selSearch(pkSel, 'Paket suchen …', true)"):
+        assert needle in js, needle
+    from app import main as _m
+    meta = _m.api_packages_meta({"username": "haupt", "scope": None})
+    assert all("version" in x for x in meta["packages"]), "the picker shows the version"
+
 
 
 def main():

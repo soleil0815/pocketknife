@@ -2472,8 +2472,8 @@ def api_packages_meta(user=U):
             "profiles": [{"id": p["id"], "name": p["name"], "is_default": p["is_default"]} for p in profiles.all_profiles()],
             "collections": _collection_choices(user),
             # 2.35.5: cache packages with a marker - selection lists do not offer them but show one that is already selected
-            "packages": [{"id": r["id"], "name": r["name"], "cache": bool(r["cache"]), "covered": r["id"] in covered} for r in db.q(
-                "SELECT id, name, tenant_id, id IN (SELECT package_id FROM winget_cache WHERE package_id IS NOT NULL) cache "
+            "packages": [{"id": r["id"], "name": r["name"], "version": r["version"], "cache": bool(r["cache"]), "covered": r["id"] in covered} for r in db.q(
+                "SELECT id, name, version, tenant_id, id IN (SELECT package_id FROM winget_cache WHERE package_id IS NOT NULL) cache "
                 "FROM packages ORDER BY name COLLATE NOCASE")
                          if access.can_see_package(user, r)]}
 

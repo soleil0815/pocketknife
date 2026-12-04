@@ -1073,6 +1073,27 @@ function combo(input, source, opt = {}) {
 window.addEventListener('scroll', (e) => { if (comboOpen && !(e.target && e.target.classList && e.target.classList.contains('combo-list'))) comboOpen(); }, true);
 window.addEventListener('resize', () => { if (comboOpen) comboOpen(); });
 
+// 2.67.0: a search field above a long selection list (packages): typing hides what does not match, Enter takes the
+// first hit. The list itself stays as it is.
+function selSearch(select, placeholder = 'Paket suchen …', always = false) {
+  if (!always && select.options.length < 13) return select;
+  const opts = { filter: (fn) => [...select.options].filter(fn), [Symbol.iterator]: () => [...select.options][Symbol.iterator]() };
+  const q = h('input', { type: 'search', placeholder: tr(placeholder), 'aria-label': tr(placeholder), style: { width: '100%', marginBottom: '4px' } });
+  const visible = () => opts.filter((o) => !o.hidden && o.value !== '');
+  q.addEventListener('input', () => {
+    const t = q.value.trim().toLowerCase();
+    for (const o of opts) o.hidden = !!t && o.value !== '' && !o.selected && !o.textContent.toLowerCase().includes(t);
+  });
+  q.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const hit = visible().find((o) => o.textContent.toLowerCase().includes(q.value.trim().toLowerCase()));
+    if (hit && !select.disabled && select.value !== hit.value) { select.value = hit.value; select.dispatchEvent(new Event('change', { bubbles: true })); }
+  });
+  q.disabled = select.disabled;
+  return h('div.sel-search', { style: { display: 'flex', flexDirection: 'column', minWidth: '260px' } }, q, select);
+}
+
 function sel(options, value, attrs = {}) {
   // 2.38: third element true = data (names of packages, collections, tenants …) – never translate
   return h('select', attrs, options.map(([v, l, raw]) => h('option', { value: v, selected: String(v) === String(value ?? ''), 'data-notr': raw ? true : undefined }, l)));
@@ -3722,7 +3743,7 @@ async function softwareDlgOpen(sw, dlgKey) {
       if (ok !== undefined) { up.package = pkSel.value ? name : null; up.package_id = pkSel.value ? Number(pkSel.value) : null; up.set_by = S.me?.username; up.set_at = new Date().toISOString(); up.missing = false; showInfo(); }
       else pkSel.value = up.package_id ? String(up.package_id) : '';
     };
-    updRow = field('Update-Paket', h('div', h('div.row', pkSel, pkInfo)),
+    updRow = field('Update-Paket', h('div', h('div.row', selSearch(pkSel, 'Paket suchen …', true), pkInfo)),
       fmtT('Für Updates von {0} (Auto-Update-Zeitpläne, „Aktualisieren“) dieses eigene Paket verwenden – mit allen Schritten im aktuellen Stand, z. B. erst deinstallieren, dann sauber installieren. Ohne Auswahl: winget upgrade bzw. winget-Cache.', up.winget_id));
   }
   modal(sw.name, h('div',
@@ -4790,7 +4811,7 @@ async function packageDlg(pidOrPkg, preset = {}) {
     if (t === 'powershell') return h('div.form', h('label', 'PowerShell'), (() => { const a = ta(st, 'script', 14, { placeholder: '# exit 1 meldet einen Fehler (Exitcode), ohne exit gilt 0\nGet-Process 7zFM -ErrorAction SilentlyContinue | Stop-Process -Force' }); return h('div', a, psLintBox(a)); })(), field('Erfolgs-Exitcodes', inp(st, 'success_codes')),
       field('Fehlermeldungen', chk(st, 'ignore_errors', 'Fehlermeldungen von PowerShell ignorieren – nur der Exitcode zählt'), 'Standard: Meldet PowerShell einen Fehler (z. B. „Zugriff verweigert“), gilt der Schritt als fehlgeschlagen, auch wenn das Skript mit Exitcode 0 endet. Gezielt unterdrückte Fehler (-ErrorAction SilentlyContinue) zählen nicht.'));
     if (t === 'nested') {
-      return h('div.form', field('Paket', sl(st, 'package_id', meta.packages.filter((x) => (!p.id || x.id !== p.id) && pkOffer(x, st.package_id)).map((x) => [x.id, pkLabel(x)]), true),
+      return h('div.form', field('Paket', selSearch(sl(st, 'package_id', meta.packages.filter((x) => (!p.id || x.id !== p.id) && pkOffer(x, st.package_id)).map((x) => [x.id, pkLabel(x)]), true)),
         'Die Schritte dieses Pakets laufen an dieser Stelle – mit dessen eigenen Bedingungen und „Ausführen als“.'));
     }
     if (t === 'filecopy') {
@@ -5050,16 +5071,11 @@ async function scheduleDlg(id, preset = {}) {
   const ro = !isNew && s.editable === false;
   const ouEd = !isOU() && tenant ? h('input', { type: 'checkbox', checked: !!s.ou_edit }) : null;
   const kindSeg = h('div.seg');
-  // Packages in order
-  const pkBox = h('div');
-  const addPk = sel([['', '+ Paket hinzufügen …'], ...meta.packages.filter((x) => pkOffer(x)).map((x) => [x.id, pkLabel(x), true])], '', { onchange: (e) => { if (e.target.value) { s.packages.push(Number(e.target.value)); e.target.value = ''; drawPk(); } } });
-  function drawPk() {
-    pkBox.replaceChildren(...(s.packages.length ? s.packages.map((pid, i) => h('div.cond-line', h('span.pkg-n', String(i + 1)), h('b', (meta.packages.find((x) => x.id === pid) || { name: `#${pid}` }).name), h('div.spacer'),
-      h('button.ghost.small', { type: 'button', onclick: () => { if (i) { s.packages.splice(i - 1, 0, s.packages.splice(i, 1)[0]); drawPk(); } } }, '↑'),
-      h('button.ghost.small', { type: 'button', onclick: () => { if (i < s.packages.length - 1) { s.packages.splice(i + 1, 0, s.packages.splice(i, 1)[0]); drawPk(); } } }, '↓'),
-      h('button.ghost.small', { type: 'button', title: 'Entfernen', onclick: async () => { if (!(await askRemove(`Paket „${(meta.packages.find((x) => x.id === pid) || { name: `#${pid}` }).name}“ aus dem Zeitplan entfernen?`))) return; s.packages.splice(i, 1); drawPk(); } }, icon('trash')))) : [h('p.muted', 'Noch keine Pakete.')]), addPk);
-  }
-  drawPk();
+  // Packages in order - 2.67.0: the same picker as in "Software bereitstellen" (search, tick, order by dragging)
+  const pkChoices = meta.packages.filter((x) => pkOffer(x) || s.packages.includes(x.id)).map((x) => ({ ...x, name: pkLabel(x) }));
+  let pkPick = null;
+  pkPick = packagePicker(pkChoices, s.packages, () => { if (pkPick) s.packages = pkPick.selected(); });
+  const pkBox = pkPick.el;
   // winget
   const w = s.winget;
   const wMode = sel([['all', 'Alle veralteten Programme'], ['specific', 'Nur bestimmte winget-IDs']], w.mode, { onchange: (e) => { w.mode = e.target.value; idsRow.forEach((x) => x && (x.style.display = w.mode === 'specific' ? '' : 'none')); } });
@@ -5158,7 +5174,7 @@ async function scheduleDlg(id, preset = {}) {
   const body = () => ({ name: name.value, description: desc.value, enabled: en.checked, kind: s.kind, tenant_id: tenant ? tenant.value || null : null,
     ...(ouEd ? { ou_edit: ouEd.checked } : {}),
     triggers: s.triggers.map((t) => ({ ...t, at: t.at && t.at.replace('T', ' '), start: t.start && t.start.replace('T', ' '), end: t.end ? t.end.replace('T', ' ') : null })),
-    targets: { computers: picker.selected(), collections: [...colSet] }, packages: s.packages, winget: w, window: win, options: o });
+    targets: { computers: picker.selected(), collections: [...colSet] }, packages: pkPick.selected(), winget: w, window: win, options: o });
   if (ro) {
     if (s.runnable !== false) buttons.push({ label: 'Jetzt ausführen', icon: 'send', onClick: async () => { await runSchedule(s); } });
     if (mayBuild()) buttons.push({ label: 'Als Vorlage kopieren', cls: 'primary', onClick: async () => { const r = await run(() => POST(`/api/schedules/${s.id}/duplicate`), 'Kopie für Ihren Mandanten angelegt (deaktiviert)'); if (r) { route(); scheduleDlg(r.id); } } });
@@ -6390,7 +6406,7 @@ async function viewKiosk(_p, params) {
       toast('Gespeichert', 'ok'); go('#/kiosk?tab=catalog'); return true;
     } });
     modal(isNew ? 'Software zum Kiosk hinzufügen' : `Kiosk: ${x.name}`, h('div.form',
-      field('Paket', pkgSel, 'Ein vorhandenes Paket (Pakete). Nutzer sehen Name, Version und die Beschreibung.'),
+      field('Paket', selSearch(pkgSel), 'Ein vorhandenes Paket (Pakete). Nutzer sehen Name, Version und die Beschreibung.'),
       field('Angeboten', h('label.chk', en, 'im Kiosk anzeigen')),
       field('Freigabe', h('label.chk', appr, 'erst nach Freigabe durch einen Administrator installieren'), 'Sonst startet die Installation sofort. Bei Freigabe kommt eine Mail (Kiosk-Einstellungen).'),
       field('Symbol', h('div.row', { style: { gap: '10px', alignItems: 'center' } }, prev, h('label.file-pick', fileIn, h('span', 'Bild wählen …')),
@@ -6398,7 +6414,7 @@ async function viewKiosk(_p, params) {
         'PNG, JPEG, GIF, WebP oder ICO, höchstens 512 KB – am besten quadratisch, z. B. 128 × 128 Pixel. Ohne Symbol zeigt der Kiosk die Anfangsbuchstaben.'),
       field('Kategorie', cat),
       field('Beschreibung', desc),
-      field('Deinstallieren', un, 'Paket, das die Software wieder entfernt (z. B. per Rechtsklick in „Software“ → Deinstallationspaket erstellen). Ohne Paket gibt es im Kiosk keinen Knopf „Deinstallieren“.'),
+      field('Deinstallieren', selSearch(un), 'Paket, das die Software wieder entfernt (z. B. per Rechtsklick in „Software“ → Deinstallationspaket erstellen). Ohne Paket gibt es im Kiosk keinen Knopf „Deinstallieren“.'),
       field('Nur für', col, 'Nur Computer in dieser Sammlung sehen die Software – z. B. eine Lizenz nur für eine Abteilung.'),
       field('Nur für Gruppen', h('div', grp, h('div.row', { style: { marginTop: '6px' } }, btn('Aus dem AD wählen …', pickGroups, { cls: 'small', icon: 'users' }))),
         'Nur Mitglieder dieser AD-Gruppen (auch verschachtelt) sehen und bestellen die Software. Leer = alle, die den Kiosk benutzen dürfen. Gilt zusätzlich zu „Nur für“ (Computer).')), buttons, { wide: true });
