@@ -883,7 +883,8 @@ def _save_package(e, man, p, folder, file):
         except ValueError:
             old_st = {}
         pre, post = list(old_st.get("pre") or []), list(old_st.get("post") or [])
-    data = {"name": f"{name} (winget-Cache)", "version": str(man.get("PackageVersion") or ""),
+    # 2.66.0: named like the program (the package list shows the badge "winget-Cache")
+    data = {"name": name, "version": str(man.get("PackageVersion") or ""),
             "description": f"Automatisch aus dem winget-Katalog ({e['winget_id']}) – der Installationsschritt wird bei jeder "
                            "neuen Version neu erzeugt; eigene Schritte in Vorbereitung und Abschluss bleiben erhalten.",
             "steps": {"pre": pre, "main": [step], "post": post}, "reboot": "never", "rescan": 1, "run_as": "default"}
@@ -1104,7 +1105,7 @@ def refresh_entry(eid, force=False, user=None):
                    str(inst.get("Architecture") or e["arch"] or "x64").lower(), p["upgrade_args"] or None, ver, now, eid))
             if not exists or (e["version"] != ver):
                 pklog.info("winget", f"winget-Cache: {e['winget_id']} {ver} geladen ({(size or 0) // 1048576} MB, {p['type']}) – "
-                                     f"Paket „{man.get('PackageName') or e['winget_id']} (winget-Cache)“ aktualisiert.", user=user)
+                                     f"Paket „{man.get('PackageName') or e['winget_id']}“ (winget-Cache) aktualisiert.", user=user)
         except CacheError as ex:
             st = "unsupported" if str(ex).startswith(("Kein passender Installer", "Der Installer (EXE)", "Das Manifest enthält keinen")) else "error"
             db.ex("UPDATE winget_cache SET status=?, message=?, checked_at=? WHERE id=?", (st, str(ex)[:500], now, eid))

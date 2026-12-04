@@ -2442,9 +2442,9 @@ def _pkg_out(r, stats=None, names=None):
 
 @app.get("/api/packages")
 def api_packages(user=U):
-    # 2.35.2: packages from the winget cache are not in the list - they are background plumbing (marker on the winget package)
-    rows = [r for r in db.q("SELECT * FROM packages WHERE id NOT IN (SELECT package_id FROM winget_cache WHERE package_id IS NOT NULL) ORDER BY name COLLATE NOCASE")
-            if access.can_see_package(user, r)]
+    # 2.66.0: packages from the winget cache are in the list too (badge "winget-Cache") - switch the cache on for a program
+    # and it is there to deploy by hand, from the repository in the LAN (2.35.2 hid them as background plumbing)
+    rows = [r for r in db.q("SELECT * FROM packages ORDER BY name COLLATE NOCASE") if access.can_see_package(user, r)]
     ws, ps = access.sql_in(user, "computer_id")  # OU admin: installation counts of only their computers
     stats = {r["wid"]: r for r in db.q(f"""SELECT lower(winget_id) wid, COUNT(DISTINCT computer_id) installs,
                                           COUNT(DISTINCT CASE WHEN outdated=1 THEN computer_id END) outdated

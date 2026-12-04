@@ -2,6 +2,18 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.66.0",
+   "date": "2026-12-04",
+   "items": [
+    {
+     "kind": "new",
+     "audience": "admin",
+     "de": "Programme im winget-Cache stehen jetzt auch unter Pakete – mit dem Namen des Programms und dem Kennzeichen „winget-Cache“. So lassen sie sich von Hand bereitstellen oder in Zeitpläne und den Kiosk übernehmen, installiert aus dem Repository im LAN. Eigene Pakete bleiben unverändert.",
+     "en": "Programs in the winget cache are now also under Packages – with the name of the program and the badge “winget-Cache”. So you can deploy them by hand or use them in schedules and the kiosk, installed from the repository in the LAN. Own packages stay unchanged."
+    }
+   ]
+  },
+  {
    "version": "2.65.0",
    "date": "2026-12-03",
    "items": [

@@ -6326,7 +6326,7 @@ def _():
         assert not [f for f in os.listdir(os.path.join(root, "winget-cache", "Test.App", d10)) if f.endswith(".pk-part")]
         pk = db.q1("SELECT * FROM packages WHERE id=?", (e["package_id"],))
         st = _j.loads(pk["steps"])["main"][0]
-        assert pk["name"] == "Test App (winget-Cache)" and pk["version"] == "1.0" and pk["winget_id"] == "Test.App" and pk["type"] == "custom"
+        assert pk["name"] == "Test App" and pk["version"] == "1.0" and pk["winget_id"] == "Test.App" and pk["type"] == "custom"
         assert st["install_type"] == "exe" and st["folder"] == "winget-cache\\Test.App\\" + d10 and st["install_file"] == "Test App_1.0_Machine_X64_inno.exe"
         assert st["arguments"] == "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /ALLUSERS" and st["detect_name"] == "Test App"
         n = len(calls)
@@ -6433,7 +6433,7 @@ def _():
                 wc.remove(eid, "selftest")
             except Exception:
                 db.ex("DELETE FROM winget_cache WHERE id=?", (eid,))
-        db.ex("DELETE FROM packages WHERE name='Test App (winget-Cache)'")
+        db.ex("DELETE FROM packages WHERE name='Test App' AND winget_id='Test.App'")
         db.ex("DELETE FROM computers WHERE id IN (?,?,?)", (cmp_, cnew, c81))
         db.set_setting("repo_path", old_repo or "")
         if old_idx is not None:
@@ -6533,11 +6533,11 @@ def _():
         db.ex("INSERT INTO software(computer_id, name, version, arch, scope, winget_id) VALUES(?, 'Cache Tool', '1.0', 'x64', 'Computer', 'Cache.Tool')", (neu,))
         assert wc.step_for(dict(ws, winget_action="upgrade"), c_neu), "installed: upgrade from the cache"
         db.ex("DELETE FROM software WHERE computer_id=?", (neu,))
-        # 2.35.2: cache packages not in the package list, not for selection (deploy, schedules, nested, kiosk)
+        # 2.66.0: cache packages are in the package list (badge "winget-Cache") and can be chosen everywhere
         from app import main as _m2
         hu = {"username": "haupt", "scope": None}
-        assert cpid not in {r["id"] for r in _m2.api_packages(hu)}
-        # 2.35.5: selection lists get them with a marker (already chosen ones stay visible), they are not offered
+        assert cpid in {r["id"] for r in _m2.api_packages(hu)}
+        # 2.35.5: selection lists get them with a marker
         assert {r["id"]: r["cache"] for r in _m2.api_packages_meta(hu)["packages"]}.get(cpid) is True
         assert {r["id"]: r["cache"] for r in _m2.api_kiosk_admin(hu)["packages"]}.get(cpid) is True
         assert wc.step_for(dict(ws, winget_action="uninstall"), c_alt) is None and wc.step_for(dict(ws, winget_version="1.5"), c_alt) is None
@@ -6581,8 +6581,7 @@ def _():
     pk = js[js.index("async function viewPackages("):js.index("// --- 2.32: merge packages into a new one")]
     assert "go('#/wingetcache')" in pk and "key: 'wcache'" in pk and "In den winget-Cache aufnehmen" in pk and "].filter(Boolean), shown," in pk
     assert "const w = wcStepField(st);" in js
-    assert "(!x.cache || x.id === Number(st.package_id))" in js and "meta.packages.filter((x) => !x.cache)" in js
-    assert "(!inCat.has(p.id) && !p.cache) || p.id === x.package_id" in js and "!p.cache || p.id === x.uninstall_package_id" in js
+    # 2.66.0: cache packages may be chosen everywhere now (see test 2.66.0)
 
 
 @test("2.35.1 UI: no \"null\" as text – replaceChildren/append never get null (package properties showed \"null\" since 2.27.1)")
@@ -13198,6 +13197,15 @@ def _():
         for x in made_c:
             db.ex("DELETE FROM software WHERE computer_id=?", (x,))
             db.ex("DELETE FROM computers WHERE id=?", (x,))
+
+@test("2.66.0 winget cache packages are in the package list and can be chosen (deploy, schedules, kiosk, nested); one cache switch per winget ID in the software overview")
+def _():
+    js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "app.js"), encoding="utf-8").read()
+    assert "!x.cache" not in js and "!p.cache" not in js, "no selection list hides cache packages any more"
+    assert "const sameId = (r, cacheId) =>" in js and js.count("sameId(r, ") == 2
+    src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "main.py"), encoding="utf-8").read()
+    i = src.index("def api_packages(user=U):")
+    assert "NOT IN (SELECT package_id FROM winget_cache" not in src[i:i + 600]
 
 
 
