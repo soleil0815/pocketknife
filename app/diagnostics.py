@@ -1029,6 +1029,10 @@ Dateien
                        ESU, Entra/MDM, Virtualisierung, Office Klick-und-Los, Secure Boot, SMB1 … – nur Anzahlen),
                        Gruppenrichtlinien-Verlauf und gpresult seit dem Start (Aufrufe, Fehler, Dauer, Auswertungsqualität),
                        Tools (je Typ, gpupdate-Zeilen ohne Antwort)
+  zeitplaene.json      Je Zeitplan: Ziele nach Status und häufigste Meldungen; bei winget-Updates, was ein Lauf jetzt
+                       aktualisieren würde (je winget-ID, mit welchem Paket) und was mit welchem Grund ausgelassen wird
+                       (Wartezeit, Fehlversuche, läuft gerade, nicht freigegeben, Zuordnung nicht eindeutig …; Beispiele
+                       mit Computer-Platzhalter und winget-ID)
   protokoll.csv        Protokoll des Zeitraums (höchstens {MAX_LOG_ROWS} Einträge, neueste zuerst)
   fehler.txt           Warnungen und Fehler mit technischen Details
   bereitstellungen.csv Ziele der Bereitstellungen im Zeitraum (mit Kette: chain_id, Position/Länge)
@@ -1128,7 +1132,8 @@ def _build(days, anonymize, user):
         z.writestr("einstellungen.json", json.dumps(_settings(an), ensure_ascii=False, indent=1, default=str))
         z.writestr("statistik.json", json.dumps(stats, ensure_ascii=False, indent=1, default=str))
         for fname, fn in (("leistung.json", lambda: _performance(an)), ("update_status.json", _update_status),
-                          ("inventar.json", lambda: _inventory_info(since, an))):
+                          ("inventar.json", lambda: _inventory_info(since, an)),
+                          ("zeitplaene.json", lambda: _schedules_info(an, anonymize))):
             try:
                 z.writestr(fname, json.dumps(fn(), ensure_ascii=False, indent=1, default=str))
             except Exception as e:  # noqa: BLE001 - the package itself must always work
@@ -1144,6 +1149,47 @@ def _build(days, anonymize, user):
     from . import pklog
     pklog.info("system", f"Diagnosepaket erstellt ({f'{days} Tage' if days > 0 else 'seit dem Update'}, {'anonymisiert' if anonymize else 'nicht anonymisiert'}).", user=user)
     return buf.getvalue(), f"pocketknife-diagnose-{config.VERSION}-{util.now()[:10]}-{label}{'-anonym' if anonymize else ''}.zip"
+
+
+def _schedules_info(an, anonymize):
+    """2.67.1: what the schedules do and WHY something is left out (the reasons are not stored, they are worked out
+    like the preview does). Computers as placeholders when anonymized; winget IDs are public catalog IDs."""
+    from . import deploy, schedules
+    out = []
+    for s in schedules.all_schedules():
+        e = {"id": s["id"], "name": an(s["name"]), "kind": s["kind"], "enabled": bool(s.get("enabled")),
+             "triggers": [t.get("type") for t in (s.get("triggers") or []) if isinstance(t, dict) and t.get("enabled", True)],
+             "window": bool((s.get("window") or {}).get("enabled")),
+             "options": {k: (s.get("options") or {}).get(k) for k in ("retry_wait_hours", "max_attempts", "in_use_wait", "offline")},
+             "targets_status": {str(r["status"]): r["n"] for r in db.q(
+                 "SELECT status, COUNT(*) n FROM schedule_targets WHERE schedule_id=? GROUP BY status", (s["id"],))},
+             "target_messages": collections.Counter(_norm_msg(an(r["message"])) for r in db.q(
+                 "SELECT message FROM schedule_targets WHERE schedule_id=? AND message IS NOT NULL AND message != ''",
+                 (s["id"],))).most_common(15)}
+        if s["kind"] == "winget":
+            try:
+                why: dict = {}
+                cands = schedules.winget_candidates(s, online_only=False, why=why)
+                names = {r["id"]: r["name"] for r in db.q("SELECT id, name FROM computers")}
+                reasons = collections.Counter(str(v).split("|")[0] for v in why.values())
+                e["winget"] = {
+                    "mode": (s.get("winget") or {}).get("mode"), "own_packages": (s.get("winget") or {}).get("own_packages", True),
+                    "would_update": {wid: len(c) for wid, c in sorted(cands.items())},
+                    "package_choice": {wid: (deploy.update_choice(wid, (s.get("winget") or {}).get("own_packages", True))[1] or "standard")
+                                       for wid in sorted(cands)},
+                    "left_out_reasons": dict(reasons.most_common()),
+                    "left_out_programs": dict(collections.Counter(w for (_c, w) in why).most_common(40)),
+                    "left_out_examples": [{"computer": an.alias("computer", names.get(c, "?")) if anonymize else names.get(c, "?"),
+                                           "winget_id": w, "reason": str(r).split("|")[0],
+                                           "until": str(r).split("|")[1] if "|" in str(r) else None}
+                                          for (c, w), r in list(why.items())[:150]],
+                }
+            except Exception as ex:  # noqa: BLE001 - the package must always work
+                e["winget"] = {"error": an(str(ex))[:300]}
+        out.append(e)
+    return {"hinweis": "Je Zeitplan: Ziele nach Status, häufigste Meldungen, bei winget-Updates was ein Lauf jetzt "
+                       "aktualisieren würde, mit welchem Paket, und was mit welchem Grund ausgelassen wird.",
+            "zeitplaene": out}
 
 
 def lookup(alias):

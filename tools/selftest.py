@@ -13266,6 +13266,45 @@ def _():
     meta = _m.api_packages_meta({"username": "haupt", "scope": None})
     assert all("version" in x for x in meta["packages"]), "the picker shows the version"
 
+@test("2.67.1 diagnostic package: zeitplaene.json - per schedule targets by status, what a winget schedule would update (with package choice) and what it leaves out for which reason, computers as placeholders")
+def _():
+    import io as _io
+    import zipfile as _zf
+    from app import deploy, diagnostics, schedules
+    made_c, made_s, dids = [], [], []
+    try:
+        cid = db.ex("INSERT INTO computers(name, os_build, online, winrm, created_at) VALUES('PC-26710', '26100.1', 1, 1, ?)", (util.now(),))
+        cid2 = db.ex("INSERT INTO computers(name, os_build, online, winrm, created_at) VALUES('PC-26711', '26100.1', 1, 1, ?)", (util.now(),))
+        made_c += [cid, cid2]
+        for c in (cid, cid2):
+            db.ex("INSERT INTO software(computer_id, name, version, winget_id, winget_latest, outdated, winget_sure) VALUES(?, 'Diag 2671', '1.0', 'Test.Diag2671', '2.0', 1, 1)", (c,))
+        sid = schedules.save(None, {"name": "Diag-Zeitplan 2671", "kind": "winget", "winget": {"mode": "all"}, "triggers": [{"type": "heartbeat", "enabled": True}],
+                                    "targets": {"computers": [cid, cid2], "collections": []}, "enabled": True, "options": {"retry_wait_hours": 24}})
+        made_s.append(sid)
+        did = deploy.create(deploy.adhoc_winget("Test.Diag2671", "upgrade"), [cid2], "t", source="schedule", schedule_id=sid, start_now=False)
+        dids.append(did)
+        db.ex("UPDATE deployment_targets SET status='failed', finished_at=? WHERE deployment_id=?", (util.ago(minutes=30), did))
+        data, _name = diagnostics.build(days=1, anonymize=True, user="haupt")
+        z = _zf.ZipFile(_io.BytesIO(data))
+        assert "zeitplaene.json" in z.namelist() and "zeitplaene.json" in z.read("LIESMICH.txt").decode()
+        info = json.loads(z.read("zeitplaene.json"))
+        e = next(x for x in info["zeitplaene"] if x["id"] == sid)
+        assert e["kind"] == "winget" and e["triggers"] == ["heartbeat"] and e["options"]["retry_wait_hours"] == 24
+        w = e["winget"]
+        assert w["would_update"] == {"Test.Diag2671": 1} and w["package_choice"]["Test.Diag2671"] == "standard", w
+        assert any(k.startswith("fehlgeschlagen") for k in w["left_out_reasons"]), w
+        ex = w["left_out_examples"][0]
+        assert ex["winget_id"] == "Test.Diag2671" and ex["until"] and "PC-26711" not in json.dumps(info), "computer as placeholder"
+    finally:
+        for d_ in dids:
+            db.ex("DELETE FROM deployment_targets WHERE deployment_id=?", (d_,))
+            db.ex("DELETE FROM deployments WHERE id=?", (d_,))
+        for x in made_s:
+            db.ex("DELETE FROM schedules WHERE id=?", (x,))
+        for x in made_c:
+            db.ex("DELETE FROM software WHERE computer_id=?", (x,))
+            db.ex("DELETE FROM computers WHERE id=?", (x,))
+
 
 
 def main():

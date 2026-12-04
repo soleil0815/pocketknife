@@ -2,6 +2,18 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.67.1",
+   "date": "2026-12-04",
+   "items": [
+    {
+     "kind": "improved",
+     "audience": "admin",
+     "de": "Das Diagnosepaket enthält jetzt auch die Zeitpläne: was ein winget-Update-Zeitplan gerade aktualisieren würde und was er mit welchem Grund auslässt. So lassen sich Probleme bei automatischen Updates schneller finden.",
+     "en": "The diagnostic package now also contains the schedules: what a winget update schedule would update right now and what it leaves out for which reason. This makes problems with automatic updates easier to find."
+    }
+   ]
+  },
+  {
    "version": "2.67.0",
    "date": "2026-12-04",
    "items": [
