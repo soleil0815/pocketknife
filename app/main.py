@@ -2444,7 +2444,9 @@ def _pkg_out(r, stats=None, names=None):
 def api_packages(user=U):
     # 2.66.0: packages from the winget cache are in the list too (badge "winget-Cache") - switch the cache on for a program
     # and it is there to deploy by hand, from the repository in the LAN (2.35.2 hid them as background plumbing)
-    rows = [r for r in db.q("SELECT * FROM packages ORDER BY name COLLATE NOCASE") if access.can_see_package(user, r)]
+    # 2.66.1: never twice - if an own package installs the program, its cache package stays in the background
+    hide = deploy.covered_cache_packages()
+    rows = [r for r in db.q("SELECT * FROM packages ORDER BY name COLLATE NOCASE") if r["id"] not in hide and access.can_see_package(user, r)]
     ws, ps = access.sql_in(user, "computer_id")  # OU admin: installation counts of only their computers
     stats = {r["wid"]: r for r in db.q(f"""SELECT lower(winget_id) wid, COUNT(DISTINCT computer_id) installs,
                                           COUNT(DISTINCT CASE WHEN outdated=1 THEN computer_id END) outdated
@@ -2460,6 +2462,7 @@ def api_packages(user=U):
 
 @app.get("/api/packages/meta")
 def api_packages_meta(user=U):
+    covered = deploy.covered_cache_packages()  # 2.66.1
     return {"os": steps.OS_KEYS, "arch": steps.ARCH_KEYS, "logon": steps.LOGON, "ps_versions": steps.PS_VERSIONS,
             "file_modes": steps.FILE_MODES, "reg_modes": steps.REG_MODES, "run_as": steps.RUN_AS,
             "step_run_as": steps.STEP_RUN_AS, "winget_run_as": steps.WINGET_RUN_AS, "pkg_run_as": db.setting("pkg_run_as"), "step_types": steps.STEP_TYPES, "phases": steps.PHASES,
@@ -2469,7 +2472,7 @@ def api_packages_meta(user=U):
             "profiles": [{"id": p["id"], "name": p["name"], "is_default": p["is_default"]} for p in profiles.all_profiles()],
             "collections": _collection_choices(user),
             # 2.35.5: cache packages with a marker - selection lists do not offer them but show one that is already selected
-            "packages": [{"id": r["id"], "name": r["name"], "cache": bool(r["cache"])} for r in db.q(
+            "packages": [{"id": r["id"], "name": r["name"], "cache": bool(r["cache"]), "covered": r["id"] in covered} for r in db.q(
                 "SELECT id, name, tenant_id, id IN (SELECT package_id FROM winget_cache WHERE package_id IS NOT NULL) cache "
                 "FROM packages ORDER BY name COLLATE NOCASE")
                          if access.can_see_package(user, r)]}
@@ -5092,8 +5095,9 @@ def api_kiosk_reboot(request: Request, data: dict = Body(...), user=K):
 # Kiosk administration (admins only)
 @app.get("/api/kiosk/admin")
 def api_kiosk_admin(user=U):
+    covered = deploy.covered_cache_packages()  # 2.66.1
     return {"items": kiosk.admin_items(), "requests": kiosk.admin_requests(),
-            "packages": [{"id": r["id"], "name": r["name"], "version": r["version"], "cache": bool(r["cache"])}
+            "packages": [{"id": r["id"], "name": r["name"], "version": r["version"], "cache": bool(r["cache"]), "covered": r["id"] in covered}
                          for r in db.q("SELECT id, name, version, id IN (SELECT package_id FROM winget_cache WHERE package_id IS NOT NULL) cache "
                                        "FROM packages ORDER BY name COLLATE NOCASE")],
             "collections": _collection_choices(user), "enabled": kiosk.enabled(),

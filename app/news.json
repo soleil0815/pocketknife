@@ -2,6 +2,18 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.66.1",
+   "date": "2026-12-04",
+   "items": [
+    {
+     "kind": "fixed",
+     "audience": "admin",
+     "de": "Programme standen seit 2.66.0 doppelt unter Pakete, wenn es schon ein eigenes Paket gab (z. B. Paint.NET). Jetzt erscheint ein Paket aus dem winget-Cache nur noch für Programme, für die es noch kein eigenes Paket gibt. Eigene Pakete bleiben unverändert.",
+     "en": "Since 2.66.0 programs appeared twice under Packages when there already was an own package (e.g. Paint.NET). Now a package from the winget cache only appears for programs without an own package. Own packages stay unchanged."
+    }
+   ]
+  },
+  {
    "version": "2.66.0",
    "date": "2026-12-04",
    "items": [

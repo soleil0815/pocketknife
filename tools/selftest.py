@@ -13207,6 +13207,51 @@ def _():
     i = src.index("def api_packages(user=U):")
     assert "NOT IN (SELECT package_id FROM winget_cache" not in src[i:i + 600]
 
+@test("2.66.1 a winget cache package is not shown a second time when an own package installs the same program (the own package is never touched); selection lists mark cache packages and do not offer the covered ones")
+def _():
+    from app import deploy
+    from app import main as _m
+    admin = {"username": "haupt", "scope": None}
+    made_p, made_w, sid = [], [], None
+
+    def pkg(name, st):
+        v = _m._pkg_values({"name": name, "steps": {"main": st}}, user=admin)
+        cols = deploy.PKG_FIELDS + ["created_at", "updated_at"]
+        pid = db.ex(f"INSERT INTO packages({', '.join(cols)}) VALUES({', '.join('?' * len(cols))})",
+                    tuple(v[k] for k in deploy.PKG_FIELDS) + (util.now(), util.now()))
+        made_p.append(pid)
+        return pid
+    try:
+        filestep = [{"type": "install", "source": "file", "folder": "winget-cache\\X", "install_file": "x.exe", "install_type": "exe"}]
+        c1 = pkg("Paint.NET", filestep)
+        c2 = pkg("Neues Tool", filestep)
+        made_w.append(db.ex("INSERT INTO winget_cache(winget_id, package_id, version, status) VALUES('dotPDN.PaintDotNet', ?, '5.1', 'ok')", (c1,)))
+        made_w.append(db.ex("INSERT INTO winget_cache(winget_id, package_id, version, status) VALUES('Test.NeuesTool266', ?, '1.0', 'ok')", (c2,)))
+        own = pkg("Paint.NET", [{"type": "install", "source": "winget", "winget_id": "dotPDN.PaintDotNet", "winget_action": "install"}])
+        before = db.val("SELECT steps FROM packages WHERE id=?", (own,))
+        assert "dotpdn.paintdotnet" in deploy.own_winget_ids() and "test.neuestool266" not in deploy.own_winget_ids()
+        assert deploy.covered_cache_packages() >= {c1} and c2 not in deploy.covered_cache_packages()
+        ids = {r["id"] for r in _m.api_packages(admin)}
+        assert own in ids and c2 in ids and c1 not in ids, "no second Paint.NET, the new program is there"
+        assert db.val("SELECT steps FROM packages WHERE id=?", (own,)) == before, "own package unchanged"
+        meta = {r["id"]: r for r in _m.api_packages_meta(admin)["packages"]}
+        assert meta[c1]["cache"] and meta[c1]["covered"] and meta[c2]["cache"] and not meta[c2]["covered"] and not meta[own]["covered"]
+        kio = {r["id"]: r for r in _m.api_kiosk_admin(admin)["packages"]}
+        assert kio[c1]["covered"] and not kio[c2]["covered"]
+        # used somewhere: stays visible (so it can be found and replaced)
+        sid = db.ex("INSERT INTO schedules(name, kind, packages, targets, triggers, options, enabled, created_at) VALUES('S2661', 'packages', ?, '{}', '[]', '{}', 0, ?)",
+                    (json.dumps([c1]), util.now()))
+        assert c1 in {r["id"] for r in _m.api_packages(admin)}
+        js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "app.js"), encoding="utf-8").read()
+        assert "const pkOffer = (x, chosen) =>" in js and "const pkLabel = (x) =>" in js and js.count("pkOffer(") >= 5
+    finally:
+        if sid:
+            db.ex("DELETE FROM schedules WHERE id=?", (sid,))
+        for x in made_w:
+            db.ex("DELETE FROM winget_cache WHERE id=?", (x,))
+        for x in made_p:
+            db.ex("DELETE FROM packages WHERE id=?", (x,))
+
 
 
 def main():

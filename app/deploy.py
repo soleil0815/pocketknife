@@ -121,6 +121,35 @@ def library_update_packages(wid):
     return out
 
 
+def own_winget_ids():
+    """2.66.1: winget IDs for which an own package exists (any package with a winget step install/upgrade, not one the
+    winget cache generated) - the cache package of such an ID is not shown a second time in the package list."""
+    cache_ids = {r["package_id"] for r in db.q("SELECT package_id FROM winget_cache WHERE package_id IS NOT NULL")}
+    out = set()
+    for row in db.q("SELECT * FROM packages"):
+        if row["id"] in cache_ids:
+            continue
+        pkg = row_to_package(row)
+        if not pkg.get("steps"):
+            if pkg.get("type") == "winget" and pkg.get("winget_id") and (pkg.get("winget_action") or "install") in ("install", "upgrade"):
+                out.add(str(pkg["winget_id"]).lower())
+            continue
+        for st in _winget_steps(pkg):
+            if (((st.get("type") == "install" and st.get("source") == "winget") or st.get("type") == "winget") and st.get("winget_id")
+                    and (st.get("winget_action") or st.get("action") or "install") in ("install", "upgrade")):
+                out.add(str(st["winget_id"]).lower())
+    return out
+
+
+def covered_cache_packages():
+    """2.66.1: ids of winget cache packages whose program already has an own package - unless the cache package is
+    already used somewhere (schedule, kiosk, nested ...): then it stays visible, so it can be found and replaced."""
+    from . import wingetcache
+    own = own_winget_ids()
+    return {r["package_id"] for r in db.q("SELECT package_id, winget_id FROM winget_cache WHERE package_id IS NOT NULL")
+            if (r["winget_id"] or "").lower() in own and not wingetcache._usage(r["package_id"])}
+
+
 def cache_package_with_steps(wid):
     """2.63.0: the package of the winget cache for this ID, if an admin added own steps before or after the
     installation (e.g. "uninstall first") - then it is used for all computers, not only for those without winget."""

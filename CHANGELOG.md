@@ -2,6 +2,12 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.66.1 (04.12.2026)
+- **Fixed - programs appeared twice in the package list since 2.66.0** (e.g. the own "Paint.NET" and its winget cache package): a cache package is only shown when no own package installs the same winget ID (a winget step install/upgrade, any package that is not a cache package). Own packages are never touched; a cache package that is already used somewhere (schedule, kiosk, nested, rule) stays visible so it can be found and replaced
+- Selection lists (schedules, kiosk, nested packages, uninstall package) mark cache packages with "(winget-Cache)" and do not offer the covered ones (an already chosen one stays)
+- Help (de/en)
+- **Self-test:** own package hides the cache package, new programs stay listed, own package unchanged, used cache package stays, markers in the selection lists
+
 ## pocketknife-2.66.0 (04.12.2026)
 - **winget cache packages in the package list:** switch the cache on for a program (Software → "winget-Cache", or the cache page) and its package is under Verteilung → Pakete, named like the program, with the badge "winget-Cache" - to deploy by hand from the repository in the LAN and to choose in schedules, the kiosk, nested packages and as uninstall package (before 2.66.0 hidden as background plumbing). Own packages are never touched; the installation step is still renewed with every new version, own steps before/after stay
 - Cache packages are named like the program (`7-Zip`, not `7-Zip (winget-Cache)`); existing ones get the new name with their next version
