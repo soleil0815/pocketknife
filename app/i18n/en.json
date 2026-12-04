@@ -6961,5 +6961,7 @@
  "Wird wieder auf Aktualität geprüft und aktualisiert": "Checked for updates and updated again",
  "aus dem winget-Cache entfernen? Das Paket und der Ordner im Repository werden gelöscht.": "remove from the winget cache? The package and the folder in the repository are deleted.",
  "in den winget-Cache aufgenommen – der Installer wird geladen": "added to the winget cache – the installer is being downloaded",
- "unter „Ausnahmen …“ ändern": "change it under “Exclusions …”"
+ "unter „Ausnahmen …“ ändern": "change it under “Exclusions …”",
+ "in den winget-Cache aufgenommen – der Installer wird geladen; danach steht das Paket unter Verteilung → Pakete bereit": "added to the winget cache – the installer is being downloaded; then the package is ready under Distribution → Packages",
+ "winget-Cache: {0} {1} geladen ({2} MB, {3}) – Paket „{4}“ (winget-Cache) aktualisiert.": "winget cache: {0} {1} downloaded ({2} MB, {3}) – package “{4}” (winget cache) updated."
 }

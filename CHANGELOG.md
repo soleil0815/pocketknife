@@ -2,6 +2,13 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.66.0 (04.12.2026)
+- **winget cache packages in the package list:** switch the cache on for a program (Software → "winget-Cache", or the cache page) and its package is under Verteilung → Pakete, named like the program, with the badge "winget-Cache" - to deploy by hand from the repository in the LAN and to choose in schedules, the kiosk, nested packages and as uninstall package (before 2.66.0 hidden as background plumbing). Own packages are never touched; the installation step is still renewed with every new version, own steps before/after stay
+- Cache packages are named like the program (`7-Zip`, not `7-Zip (winget-Cache)`); existing ones get the new name with their next version
+- **Software overview:** rows with the same winget ID (two versions, "(x64)" / "(x64 edition)") switch the winget cache together
+- Help (de/en)
+- **Self-test:** cache packages listed and selectable, program name, one switch per winget ID
+
 ## pocketknife-2.65.0 (03.12.2026)
 - **On/off switches in the overviews:** one click instead of opening the package or a dialog
   - package list and winget cache: "Benachrichtigung" (Windows notification on the client). If the wanted state equals what the settings give, the package goes back to "wie in den Einstellungen" (`POST /api/packages/{id}/notify`, OU admins for their own packages)
