@@ -6978,5 +6978,6 @@
  "Update-Paket für {0}": "Update package for {0}",
  "Die OU-Admins dieser Mandanten sehen den Drucker im Etikettendialog und drucken darauf. Keiner angehakt = nur Hauptadmins.": "The OU admins of these tenants see the printer in the label dialog and print on it. None ticked = main admins only.",
  "Mandanten:": "Tenants:",
- "nur Hauptadmins": "main admins only"
+ "nur Hauptadmins": "main admins only",
+ "Je Zeitplan: Ziele nach Status, häufigste Meldungen, bei winget-Updates was ein Lauf jetzt aktualisieren würde, mit welchem Paket, und was mit welchem Grund ausgelassen wird.": null
 }

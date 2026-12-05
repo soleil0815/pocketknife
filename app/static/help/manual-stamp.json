@@ -1,10 +1,10 @@
 {
  "de": {
-  "help_sha256": "c977584434cc5c4428885133301736f0b05884c72fd34700df1122015d04144c",
+  "help_sha256": "aeb06eb8b0b880ba95b353b51a4ab36301a95b1a8ffc6359d5f558ccd4588d34",
   "version": "2.67.2"
  },
  "en": {
-  "help_sha256": "70015c6beb9fc32cee6b61938b0165ec81a3c9c76fb89454ccb45a62e1b42762",
+  "help_sha256": "be1246cd7ef1e2c423a26508d28c0da4165d6b431dcc4ba0ef92f3571e0d6344",
   "version": "2.67.2"
  }
 }
