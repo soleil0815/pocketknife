@@ -121,9 +121,10 @@ async function renderLogin(msg = '', known = null) {
   let info = known || { enabled: true, title: 'Software-Kiosk' };
   if (!known) { try { info = await GET('/api/kiosk/info'); } catch (e) { /* ignore */ } }
   document.title = `${tr(info.title)} – POCKET KNIFE`;
-  const user = h('input', { autocomplete: 'username', required: true, placeholder: 'benutzer oder DOMÄNE\\benutzer' });
-  const pass = h('input', { type: 'password', autocomplete: 'current-password', required: true });
-  const err = h('div.err', msg);
+  // 2.67.2 (audit 2026-12): labels linked to the fields (screen readers named the password field not at all)
+  const user = h('input', { id: 'pk-login-user', autocomplete: 'username', required: true, placeholder: 'benutzer oder DOMÄNE\\benutzer' });
+  const pass = h('input', { id: 'pk-login-pass', type: 'password', autocomplete: 'current-password', required: true });
+  const err = h('div.err', { role: 'alert' }, msg);
   const submit = h('button.primary', { type: 'submit' }, 'Anmelden');
   const form = h('form', { onsubmit: async (e) => {
     e.preventDefault(); submit.disabled = true; err.textContent = '';
@@ -131,7 +132,7 @@ async function renderLogin(msg = '', known = null) {
       await api('/api/login', { method: 'POST', body: { username: user.value, password: pass.value, kiosk: true } });
       await start();
     } catch (x) { err.textContent = x.message; pass.value = ''; pass.focus(); } finally { submit.disabled = false; }
-  } }, h('label', 'Benutzername'), user, h('label', 'Passwort'), pass, submit, err);
+  } }, h('label', { for: 'pk-login-user' }, 'Benutzername'), user, h('label', { for: 'pk-login-pass' }, 'Passwort'), pass, submit, err);
   const body = h('div');
   let ssoBox = null;
   if (info.enabled && info.sso) {

@@ -266,7 +266,11 @@ def accept(header):
     if "/" in user:
         raise SSOError(f"Das Ticket gehört zu einem Dienst ({name}), nicht zu einem Benutzer.")
     want = config_realm()
-    if want and realm.upper() != want:
+    if not want:
+        # 2.67.2 (audit 2026-12): without a known domain the ticket's domain cannot be checked - refuse (before: a
+        # ticket of a trusted domain became the account of the same name in the own domain)
+        raise SSOError("Domäne für die Windows-Anmeldung unbekannt – PK_DOMAIN (oder PK_KERBEROS_REALM) setzen.")
+    if realm.upper() != want:
         raise SSOError(f"Ticket aus einer anderen Domäne ({realm}) – erwartet wird {want}.")
     return user, realm.upper(), out
 

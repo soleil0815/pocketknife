@@ -321,6 +321,15 @@ _bg_lock = threading.Lock()
 _unreach = {"warned": 0}
 
 
+def end_breakglass_sessions():
+    """2.67.2 (audit 2026-12): at every start, sessions of the emergency access end - they are never checked against the
+    AD, so after a new PK_BREAKGLASS_PASSWORD (and the restart it needs) an old session must not keep working.
+    Returns the number of ended sessions."""
+    if not config.BREAKGLASS_USER:
+        return 0
+    return db.ex_count("DELETE FROM sessions WHERE username=? AND display_name='Notfallzugang'", (config.BREAKGLASS_USER,))
+
+
 def _skip_check(s):
     """Emergency access and operation without LDAP are not checked against the AD."""
     if s["token_hash"] in _breakglass_tokens or not config.ldap_configured():

@@ -2224,7 +2224,7 @@ def _():
     swrow = db.q1("SELECT * FROM software WHERE id=?", (sw_in,))
     assert _un.package_for(swrow, None, "deploy")["run_as"] != "deploy", "also for main admins: registry command never as service account"
     stsrc = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "steps.py"), encoding="utf-8").read()
-    assert 'if ra in ("deploy", "service") and not (st.get("command") or "").strip():' in stsrc
+    assert 'if ra in ("deploy", "service") and (not (st.get("command") or "").strip() or uninstall.client_values(st.get("command"))):' in stsrc
     st, r = _asgi("POST", "/api/packages", ou, {"name": "Als Dienstkonto (Test)", "run_as": "deploy",
                                                  "steps": {"main": [{"type": "command", "command": "whoami", "run_as": "deploy"}]}})
     assert st == 200, (st, r)
@@ -10065,7 +10065,8 @@ def _():
     assert 'COLL_DLG_LOADING.has(dlgKey) || document.querySelector(`#modal-root [data-dlg="${dlgKey}"]`))) return;' in dlg
     assert "finally { COLL_DLG_LOADING.delete(dlgKey);" in dlg, "a failed load must not block the dialog forever"
     assert "key: dlgKey, dirty: () => snap() !== start" in js and "if (opt.key) bd.dataset.dlg = opt.key;" in js
-    assert "if (!opt.sticky || (opt.dirty && !opt.dirty())) { close(); return; }" in js
+    # 2.67.2: the same check now also for the X, "Abbrechen" and the help button (mayClose)
+    assert "const mayClose = async () => !opt.sticky || (opt.dirty && !opt.dirty())" in js
     assert "it.addEventListener('dblclick', () => openEdit(c, true));" in js and "if (canNew && !viaDblClick) return duplicate(c);" in js
     css = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "app.css"), encoding="utf-8").read()
     assert "body.pk-busy, body.pk-busy * { cursor: progress !important; }" in css
@@ -13266,6 +13267,225 @@ def _():
     meta = _m.api_packages_meta({"username": "haupt", "scope": None})
     assert all("version" in x for x in meta["packages"]), "the picker shows the version"
 
+
+
+@test("Audit 2026-12: update packages only for one program (no bundles, fixed versions, restricting conditions), tenant packages never hide central cache packages, used cache packages stay visible, cache refresh keeps the admin's settings, missing-file mark survives an outage, nested break check also inside schedules, winget schedule reports blocked packages once, uninstall placeholders, logoff session ID, label share left over, emergency sessions end at start, Kerberos without realm refused, downloads fail closed, second rematch not lost, diagnostics, UI")
+def _():
+    import tempfile as _tf
+    import threading as _th
+    import time
+    from app import config
+    from app import auth, deploy, diagnostics, integrity, labelprint, pklog, remote, scheduler, schedules, uninstall, wingetcache
+    from app import main as _m
+    admin = {"username": "haupt", "scope": None}
+    made_p, made_w, made_t, made_c = [], [], [], []
+    root = _tf.mkdtemp(prefix="pk-a2612-", dir=TMP)
+    os.makedirs(os.path.join(root, "Inner"))
+    open(os.path.join(root, "Inner", "setup.exe"), "wb").write(b"MZ" + b"a" * 64)
+    old_repo = db.setting("repo_path")
+
+    def pkg(name, steps_, **extra):
+        v = _m._pkg_values(dict({"name": name, "steps": steps_}, **extra), user=admin)
+        cols = deploy.PKG_FIELDS + ["created_at", "updated_at"]
+        pid = db.ex(f"INSERT INTO packages({', '.join(cols)}) VALUES({', '.join('?' * len(cols))})",
+                    tuple(v[k] for k in deploy.PKG_FIELDS) + (util.now(), util.now()))
+        made_p.append(pid)
+        return pid
+
+    def wg(wid, **kw):
+        return dict({"type": "install", "source": "winget", "winget_id": wid, "winget_action": "install"}, **kw)
+    try:
+        # --- 1. which packages count as "the update package" of a program
+        bundle = pkg("Grundausstattung A2612", {"main": [wg("Test.A2612Chrome"), wg("Test.A2612Fox")]})
+        pinned = pkg("Fest A2612", {"main": [wg("Test.A2612Pin", winget_version="1.0")]})
+        cond = pkg("Nur Sammlung A2612", {"main": [wg("Test.A2612Cond")]},
+                   conditions={"collections": [{"id": 1, "mode": "member"}]})
+        good = pkg("Sauber A2612", {"pre": [{"type": "uninstall", "match_name": "Test A2612*"}], "main": [wg("Test.A2612Good")],
+                                     "post": [{"type": "command", "command": "cmd /c echo eingestellt"}]})
+        assert deploy.update_package_for(deploy.row_to_package(db.q1("SELECT * FROM packages WHERE id=?", (good,)))) == "test.a2612good"
+        for wid in ("Test.A2612Chrome", "Test.A2612Fox", "Test.A2612Pin", "Test.A2612Cond"):
+            assert deploy.library_update_packages(wid) == [] and deploy.update_choice(wid)[0] is None, wid
+        assert [r["id"] for r in deploy.library_update_packages("Test.A2612Good")] == [good]
+        own = deploy.own_winget_ids()
+        assert "test.a2612good" in own and not own & {"test.a2612chrome", "test.a2612fox", "test.a2612pin", "test.a2612cond"}
+        # --- 2. a tenant's own package does not hide the central cache package
+        made_t.append(db.ex("INSERT INTO tenants(name) VALUES('Mandant A2612')"))
+        cache_pid = pkg("7-Zip A2612", {"main": [{"type": "install", "source": "file", "folder": "winget-cache\\Z", "install_file": "z.msi", "install_type": "msi"}]})
+        made_w.append(db.ex("INSERT INTO winget_cache(winget_id, package_id, version, status) VALUES('Test.A2612Zip', ?, '1', 'ok')", (cache_pid,)))
+        tpk = pkg("7-Zip Mandant A2612", {"main": [wg("Test.A2612Zip")]})
+        db.ex("UPDATE packages SET tenant_id=? WHERE id=?", (made_t[0], tpk))
+        assert "test.a2612zip" not in deploy.own_winget_ids() and cache_pid not in deploy.covered_cache_packages()
+        assert cache_pid in {r["id"] for r in _m.api_packages(admin)}, "main admins keep the central cache package"
+        # --- 3. a cache package chosen as update package stays visible
+        central = pkg("7-Zip eigen A2612", {"main": [wg("Test.A2612Zip")]})
+        assert cache_pid in deploy.covered_cache_packages()
+        db.ex("INSERT INTO winget_update_packages(winget_id, package_id) VALUES('Test.A2612Zip', ?)", (cache_pid,))
+        assert any("Update-Paket" in x for x in wingetcache._usage(cache_pid)) and cache_pid not in deploy.covered_cache_packages()
+        db.ex("DELETE FROM winget_update_packages WHERE winget_id='Test.A2612Zip'")
+        db.ex("DELETE FROM packages WHERE id=?", (central,))
+        # --- 4. refresh of a cache package keeps what the admin set
+        e = {"winget_id": "Test.A2612Cache", "name": "Cache A2612", "package_id": None}
+        man = {"PackageName": "Cache A2612", "PackageVersion": "1.0"}
+        pp = {"install_type": "msi", "arguments": "/qn", "detect_name": "Cache A2612", "detect_version": "1.0", "product_code": "", "success_codes": "0"}
+        cpid = wingetcache._save_package(e, man, pp, "winget-cache/Test.A2612Cache/1.0", "c.msi")
+        made_p.append(cpid)
+        db.ex("UPDATE packages SET notify_user='off', in_use_procs='chrome', timeout_min=7, reboot='always', rescan=0 WHERE id=?", (cpid,))
+        e["package_id"] = cpid
+        assert wingetcache._save_package(e, dict(man, PackageVersion="1.1"), dict(pp, detect_version="1.1"), "winget-cache/Test.A2612Cache/1.1", "c.msi") == cpid
+        r = db.q1("SELECT * FROM packages WHERE id=?", (cpid,))
+        assert (r["notify_user"], r["in_use_procs"], r["timeout_min"], r["reboot"], r["rescan"], r["version"]) == ("off", "chrome", 7, "always", 0, "1.1"), dict(r)
+        # --- 5. missing-file mark stays while the repository cannot be checked
+        mp = pkg("Fehlt A2612", {"main": [{"type": "install", "source": "file", "folder": "Weg", "install_file": "x.exe", "install_type": "exe"}]})
+        broken = {"state": "broken", "light": True, "at": util.now(), "total": 1,
+                  "issues": [{"kind": "missing", "path": "Weg\\x.exe", "main": True, "level": "broken", "old": {}, "new": {}, "note": "fehlt"}]}
+        integrity.store(mp, broken)
+        n_logs = db.val("SELECT COUNT(*) FROM logs WHERE message LIKE '%Fehlt A2612%wieder vollständig%'")
+        integrity.store(mp, {"state": "off", "light": True, "at": util.now(), "total": 1,
+                             "issues": [{"kind": "unreachable", "path": "Weg\\x.exe", "main": True, "level": "unknown", "old": {}, "new": {}, "note": "x"}]})
+        integrity.store(mp, {"state": "off", "light": True, "at": util.now(), "total": 0, "issues": [], "unchecked": True})
+        assert json.loads(db.val("SELECT integrity FROM packages WHERE id=?", (mp,)))["state"] == "broken"
+        assert db.val("SELECT COUNT(*) FROM logs WHERE message LIKE '%Fehlt A2612%wieder vollständig%'") == n_logs, "no false all-clear"
+        integrity.store(mp, {"state": "off", "light": True, "at": util.now(), "total": 0, "issues": []})
+        assert json.loads(db.val("SELECT integrity FROM packages WHERE id=?", (mp,)))["state"] == "off", "really back: cleared"
+        # --- 6. nested package with the break check on: also checked inside a schedule (wrapper without package ID)
+        db.set_setting("repo_path", root)
+        remote.repo_cache_clear()
+        inner = pkg("Wichtig A2612", {"main": [{"type": "install", "source": "file", "folder": "Inner", "install_file": "setup.exe", "install_type": "exe"}]})
+        _m.api_package_integrity_enable(inner, {"on": True}, user=admin)
+        assert integrity.enabled(inner)
+        wrap = schedules.composite_package({"name": "Zeitplan A2612", "packages": [inner], "options": {"stop_on_fail": True}})
+        integrity.guard(wrap)  # unchanged: runs
+        open(os.path.join(root, "Inner", "setup.exe"), "wb").write(b"MZ" + b"b" * 999)
+        remote.repo_cache_clear()
+        must_fail(lambda: integrity.guard(wrap), contains="Unterbrochen")
+        must_fail(lambda: integrity.guard(deploy.row_to_package(db.q1("SELECT * FROM packages WHERE id=?", (inner,))), package_id=inner), contains="Unterbrochen")
+        db.ex("UPDATE packages SET integrity_check=0 WHERE id=?", (inner,))
+        assert integrity.guard(wrap)["state"] == "off", "check off: only presence"
+        # --- 7. winget schedule: blocked own update package reported once and named in the result
+        cid = 98761
+        made_c.append(cid)
+        db.ex("INSERT INTO computers(id, name, online, winrm) VALUES(?, 'PC-A2612', 1, 1)", (cid,))
+        sch = {"id": 98762, "name": "W A2612", "options": {"offline": "skip"}, "winget": {"own_packages": True}, "tenant_id": None,
+               "targets": {"computers": [cid], "collections": []}}
+        warns = []
+        saved = (schedules.members, schedules.winget_candidates, wingetcache.split, deploy.update_choice, deploy.update_with_package, pklog.warn)
+
+        def boom(*a, **k):
+            raise integrity.IntegrityError("Nicht gestartet – Paket „X“: Dateien im Repository fehlen (x).", "X", [])
+        try:
+            schedules.members = lambda s_: {cid}
+            schedules.winget_candidates = lambda *a, **k: {"Test.A2612W": [cid]}
+            wingetcache.split = lambda wid, ids: (list(ids), [], [], None)
+            deploy.update_choice = lambda wid, own=True: ({"id": 1, "name": "X"}, "library", "")
+            deploy.update_with_package = boom
+            pklog.warn = lambda cat, msg, **k: warns.append(msg)
+            r1 = schedules._fire_winget(sch, None, "Test", None)
+            r2 = schedules._fire_winget(sch, None, "Test", None)
+        finally:
+            (schedules.members, schedules.winget_candidates, wingetcache.split, deploy.update_choice, deploy.update_with_package, pklog.warn) = saved
+            schedules._blocked.pop((98762, "test.a2612w"), None)
+        assert len([w for w in warns if "Test.A2612W" in w]) == 1, warns
+        assert r1["count"] == 0 and any("Dateien im Repository fehlen" in x for x in r1["held"]) and r2["held"] == r1["held"], r1
+        # --- 8. uninstall: placeholders in the own command are filled in, and then never as the service account
+        uninstall.init()
+        sw = {"name": "Test A2612", "uninstall_string": "C:\\X\\un.exe", "quiet_uninstall": "", "product_code": "",
+              "install_location": "C:\\Programme\\TestA2612\\", "hive": "HKLM", "reg_path": ""}
+        p2 = uninstall.package_for(sw, '"{InstallLocation}\\uninstall\\helper.exe" /S', "deploy")
+        body = json.dumps(p2)
+        assert "{InstallLocation}" not in body and "TestA2612" in body and p2["run_as"] not in ("deploy", "service"), p2["run_as"]
+        assert uninstall.package_for(sw, "C:\\Tools\\weg.exe /S", "deploy")["run_as"] == "deploy", "own fixed command: as chosen"
+        assert uninstall.client_values("{ProductCode}") and not uninstall.client_values("msiexec /x {GUID}")
+        # --- 9. logoff: user names made of digits are not taken as the session; failures are not counted
+        import inspect as _ins
+        from app import steps as _steps
+        lsrc = _ins.getsource(_steps.Runner._logoff) if hasattr(_steps, "Runner") else open(_steps.__file__, encoding="utf-8").read()
+        assert "Select-Object -Skip 1 | Where-Object { $_ -match '^\\d+$' }" in lsrc and "if ($LASTEXITCODE -ne 0)" in lsrc
+        # --- 10. label printing: a share that could not be removed is reported
+        assert labelprint.unshare_error("PKLBL:unshare:Zugriff verweigert\nPKLBL:state:done") == "Zugriff verweigert"
+        assert labelprint.unshare_error("PKLBL:state:done") == ""
+        assert "unshare_error(out)" in open(labelprint.__file__, encoding="utf-8").read()
+        # --- 11. emergency access sessions end at every start
+        old_bg = config.BREAKGLASS_USER
+        config.BREAKGLASS_USER = "notfall-a2612"
+        try:
+            db.ex("INSERT INTO sessions(token_hash, username, display_name, created, expires) VALUES('a2612-bg', 'notfall-a2612', 'Notfallzugang', ?, ?)", (util.now(), util.now()))
+            db.ex("INSERT INTO sessions(token_hash, username, display_name, created, expires) VALUES('a2612-ad', 'notfall-a2612', 'Max Muster', ?, ?)", (util.now(), util.now()))
+            assert auth.end_breakglass_sessions() == 1
+            assert db.val("SELECT COUNT(*) FROM sessions WHERE token_hash='a2612-bg'") == 0
+        finally:
+            config.BREAKGLASS_USER = old_bg
+            db.ex("DELETE FROM sessions WHERE token_hash IN ('a2612-bg', 'a2612-ad')")
+        assert "auth.end_breakglass_sessions()" in open(_m.__file__, encoding="utf-8").read()
+        # --- 12. Kerberos: no realm known -> refused; downloads fail closed
+        from app import sso, winget, wingetboot
+        ssrc = open(sso.__file__, encoding="utf-8").read()
+        assert "    if not want:\n" in ssrc and "Domäne für die Windows-Anmeldung unbekannt" in ssrc
+        assert 'if not str(r.geturl() or url).lower().startswith("https://"):' in open(winget.__file__, encoding="utf-8").read()
+        bsrc = open(wingetboot.__file__, encoding="utf-8").read()
+        assert 'if not a["sha"]:' in bsrc and "verify=True)" in bsrc and 'verify=bool(a["sha"])' not in bsrc
+        # --- 13. a rematch requested while one runs is not lost
+        ev, runs = _th.Event(), []
+
+        def slow():
+            runs.append(1)
+            ev.wait(5)
+        scheduler._bg("a2612-test", slow, again=True)
+        time.sleep(0.2)
+        scheduler._bg("a2612-test", slow, again=True)
+        scheduler._bg("a2612-test", slow, again=True)
+        ev.set()
+        for _i in range(50):
+            if "a2612-test" not in scheduler._running:
+                break
+            time.sleep(0.1)
+        assert len(runs) == 2 and "a2612-test" not in scheduler._running, runs
+        assert 'scheduler.run_now("rematch")' in open(_m.__file__, encoding="utf-8").read() and '_bg("rematch", winget.rematch_all, again=True)' in open(scheduler.__file__, encoding="utf-8").read()
+        # --- 14. diagnostics: label printers anonymized, new counters
+        lp = db.ex("INSERT INTO label_printers(name, lang, kind, host, port) VALUES('Etikett Empfang Meier A2612', 'zpl', 'net', 'zebra-a2612.firma.local', 9100)")
+        try:
+            an = diagnostics.Anonymizer(True)
+            an.learn()
+            out = an("Etiketten auf „Etikett Empfang Meier A2612“ nicht gedruckt: Drucker zebra-a2612.firma.local:9100 nicht erreichbar")
+            assert "Meier" not in out and "zebra-a2612" not in out, out
+        finally:
+            db.ex("DELETE FROM label_printers WHERE id=?", (lp,))
+        dsrc = open(diagnostics.__file__, encoding="utf-8").read()
+        for k in ("packages_files_missing", "packages_break", "packages_break_warn", "cache_ignore_hash", "cache_packages_covered"):
+            assert f'"{k}"' in dsrc, k
+        assert '"packages.notify_user"' not in dsrc and '"winget_cache.ignore_hash"' not in dsrc, "counted now - no longer 'not in diagnostics'"
+        # --- 15. UI and texts
+        js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "app.js"), encoding="utf-8").read()
+        assert "h('button.ghost', { type: 'button', onclick: tryClose, 'aria-label': 'Schließen' }" in js and "} else tryClose();" in js
+        assert "h('label', { for: 'pk-login-pass' }, 'Passwort')" in js and "input.matches('.sel-search') ? input.querySelector('select')" in js
+        assert "Noch keine Programme – zuerst Computer scannen" in js and "Noch keine Bereitstellungen – mit „Neue Bereitstellung“" in js
+        assert "opt.empty(search.value.trim(), rows.length)" in js and "(opt.name ? `${opt.name}: ` : '')" in js
+        assert "${tr(x.rule.field_label)}" in js and "Ab 2.64.0" not in js
+        assert "Einstellungen → Repository)" not in open(remote.__file__, encoding="utf-8").read()
+        kjs = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "kiosk.js"), encoding="utf-8").read()
+        assert "h('label', { for: 'pk-login-pass' }, 'Passwort')" in kjs
+        css = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "app.css"), encoding="utf-8").read()
+        assert "@media (pointer: coarse)" in css and "input.sw { width: 40px; height: 24px;" in css
+        here = os.path.dirname(os.path.abspath(__file__))
+        for f in ("app/static/help/de.md", "app/static/help/en.md", "app/news.json", "README.md", "README.de.md"):
+            if os.path.exists(os.path.join(here, "..", f)):  # README is not in the image
+                assert "PDQ" not in open(os.path.join(here, "..", f), encoding="utf-8").read(), f
+        en_help = open(os.path.join(here, "..", "app", "static", "help", "en.md"), encoding="utf-8").read()
+        assert "Datei suchen" not in en_help and "Software bereitstellen" not in en_help and "Drucker (lokal)" not in en_help
+        if os.path.exists(os.path.join(here, "..", ".zap", "rules.tsv")):  # not in the image
+            rules = open(os.path.join(here, "..", ".zap", "rules.tsv"), encoding="utf-8").read()
+            assert "\n2\tIGNORE\t" in rules and "10.0.10.50" in rules
+    finally:
+        db.set_setting("repo_path", old_repo or "")
+        remote.repo_cache_clear()
+        for x in made_w:
+            db.ex("DELETE FROM winget_cache WHERE id=?", (x,))
+        for x in made_p:
+            db.ex("DELETE FROM packages WHERE id=?", (x,))
+        for x in made_t:
+            db.ex("DELETE FROM tenants WHERE id=?", (x,))
+        for x in made_c:
+            db.ex("DELETE FROM schedule_targets WHERE computer_id=?", (x,))
+            db.ex("DELETE FROM computers WHERE id=?", (x,))
 
 
 def main():

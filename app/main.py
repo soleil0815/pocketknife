@@ -42,6 +42,11 @@ async def lifespan(_app):
         # Audit 2.29: the emergency access is not subject to AD lockout - a short password is easy to guess
         pklog.warn("system", "Das Kennwort des Notfallzugangs (PK_BREAKGLASS_PASSWORD) ist kürzer als 16 Zeichen – bitte ein "
                              "langes, zufälliges Kennwort setzen und die Benachrichtigung „Notfallzugang benutzt“ einschalten.")
+    try:
+        if auth.end_breakglass_sessions():
+            pklog.info("auth", "Sitzungen des Notfallzugangs beim Start beendet – bitte erneut anmelden.")
+    except Exception as e:  # noqa: BLE001
+        pklog.warn("auth", f"Sitzungen des Notfallzugangs nicht beendet: {e}")
     tools.init()
     try:  # 2.55.2: registry scanners in the Windows form (HKEY_LOCAL_MACHINE\...)
         scanners.migrate()

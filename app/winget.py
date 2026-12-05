@@ -174,6 +174,10 @@ def refresh(user=None):
             try:
                 req = urllib.request.Request(url, headers={"User-Agent": "POCKETKNIFE/" + config.VERSION})
                 with proxy.urlopen(req, timeout=180) as r, open(tmp, "wb") as f:
+                    # 2.67.2 (audit 2026-12): every later checksum comes from this index - never over plain HTTP,
+                    # also not after a redirect
+                    if not str(r.geturl() or url).lower().startswith("https://"):
+                        raise ValueError("Umleitung auf eine unverschlüsselte Adresse (http) – abgebrochen.")
                     _copy_limited(r, f)
                 install_msix(tmp)
                 pklog.info("winget", f"winget-Index aktualisiert ({_idx['count']} Pakete, Format {_idx['schema']}).",

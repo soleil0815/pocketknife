@@ -486,6 +486,7 @@ def _fire_winget(s, cids, reason, user):
                   (s["id"], cid, now, "Offline – Updates folgen, sobald der Computer online ist"))
     first = None
     n = 0
+    stopped: list = []
     from . import wingetcache
     for wid, ids in sorted(winget_candidates(s, [c for c in targets if c in online], fresh=user is not None).items()):
         # 2.35: computers without winget from the winget cache (same winget ID in the package – "already running"/failed attempts count too)
@@ -525,7 +526,16 @@ def _fire_winget(s, cids, reason, user):
                 deploy.start(did, checked=True)
                 first = first or did
                 n += 1
+                _blocked.pop((s["id"], wid.lower()), None)
             except Exception as e:
+                from . import integrity
+                if isinstance(e, integrity.IntegrityError):
+                    # 2.67.2 (audit 2026-12): files of the own update package missing/changed - say it once (not on
+                    # every heartbeat) and name it in the result instead of "nothing to do"
+                    stopped.append(f"{wid}: {e}")
+                    if _blocked.get((s["id"], wid.lower())) == str(e):
+                        continue
+                    _blocked[(s["id"], wid.lower())] = str(e)
                 pklog.warn("deploy", f"Zeitplan „{s['name']}“ – {wid}: {e}")
     # Pending targets that are now online and have no (more) updates: remove the marker
     db.ex(f"""UPDATE schedule_targets SET pending=0, pending_since=NULL, message='Keine veraltete Software'
@@ -539,7 +549,7 @@ def _fire_winget(s, cids, reason, user):
     winget_candidates(s, [c for c in targets if c in online], fresh=user is not None, why=why)
     names = {r["id"]: r["name"] for r in db.q("SELECT id, name FROM computers")}
     held = [f"{names.get(k[0], '?')}: {k[1]} – {v.split('|')[0]}" for k, v in sorted(why.items(), key=lambda x: x[0][1].lower())]
-    return {"deployment_id": None, "count": 0, "held": held[:20]}
+    return {"deployment_id": None, "count": 0, "held": (stopped + held)[:20]}
 
 
 # 2.31: wake only on a real run (appointment, time window, manual) – not on every heartbeat or catch-up
@@ -699,7 +709,7 @@ def _fire(s, cids=None, reason="Zeitplan", user=None, force=False):
     return {"deployment_id": did, "deployment_ids": dids, "count": len(dids)}
 
 
-_blocked = {}  # schedule ID → last reported interruption (break in the repository)
+_blocked: dict = {}  # schedule ID (winget: (schedule ID, winget ID)) → last reported interruption (break in the repository)
 
 
 def preview(s, only=None):

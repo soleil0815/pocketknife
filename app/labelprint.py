@@ -360,8 +360,22 @@ def send_usb(printer: dict, data: bytes):
         remote.remove_package_copy(host, name)
         raise PrintError(f"{c['name']}: {e}")
     why = parse_usb(code, out)
+    left = unshare_error(out)
+    if left:
+        # 2.67.2 (audit 2026-12): the short-time share could not be removed - say so (before: silently "printed")
+        pklog.warn("system", f"{c['name']}: Die kurzzeitige Druckerfreigabe „{share}“ ließ sich nicht wieder aufheben ({left[:200]}) – "
+                             "bitte auf dem Computer unter Drucker → Freigabe entfernen.")
     if why:
         raise PrintError(why)
+
+
+def unshare_error(out: str) -> str:
+    """Error text if the script could not remove the short-time printer share again, else ''."""
+    for line in (out or "").splitlines():
+        line = line.strip()
+        if line.startswith("PKLBL:unshare:"):
+            return line[len("PKLBL:unshare:"):] or "?"
+    return ""
 
 
 def print_labels(printer: dict, items: list[labels.Label], w_mm: float, h_mm: float, user: str = "") -> int:

@@ -2,6 +2,42 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.67.2",
+   "date": "2026-12-05",
+   "items": [
+    {
+     "kind": "fixed",
+     "audience": "admin",
+     "de": "winget-Zeitpläne nehmen ein eigenes Paket nur noch automatisch, wenn es genau für dieses eine Programm gebaut ist – Sammelpakete, Pakete mit fester Version oder mit einschränkenden Bedingungen laufen nicht mehr bei jedem Update mit. Jedes Paket lässt sich weiterhin unter Software → „Update-Paket“ ausdrücklich wählen.",
+     "en": "winget schedules only pick an own package automatically if it is made for exactly this one program – bundles, packages with a fixed version or with restricting conditions no longer run with every update. Any package can still be chosen explicitly under Software → “Update package”."
+    },
+    {
+     "kind": "fixed",
+     "audience": "admin",
+     "de": "winget-Cache: Ihre Einstellungen am Cache-Paket (Benachrichtigung, Neustart, Zeitlimit, Bedingungen …) bleiben bei einer neuen Version erhalten. Ein Paket eines Mandanten blendet das zentrale Cache-Paket nicht mehr aus.",
+     "en": "winget cache: your settings on the cache package (notification, restart, timeout, conditions …) are kept with a new version. A tenant's package no longer hides the central cache package."
+    },
+    {
+     "kind": "fixed",
+     "audience": "admin",
+     "de": "Fehlende Dateien: Ist der Dateiserver kurz weg, bleibt das gelbe Ausrufezeichen stehen. Die Bruchprüfung eines verschachtelten Pakets gilt jetzt auch in Zeitplänen.",
+     "en": "Missing files: if the file server is briefly gone, the yellow exclamation mark stays. The break check of a nested package now also applies in schedules."
+    },
+    {
+     "kind": "security",
+     "audience": "admin",
+     "de": "Sitzungen des Notfallzugangs enden bei jedem Neustart; die Windows-Anmeldung am Kiosk braucht eine bekannte Domäne; Downloads ohne Prüfsumme oder über http werden abgelehnt.",
+     "en": "Emergency access sessions end at every restart; the Windows sign-in at the kiosk needs a known domain; downloads without a checksum or over http are refused."
+    },
+    {
+     "kind": "improved",
+     "audience": "admin",
+     "de": "Editoren fragen auch beim X und bei „Abbrechen“, bevor Änderungen verloren gehen. Platzhalter wie {InstallLocation} im eigenen Deinstallationsbefehl werden ersetzt.",
+     "en": "Editors also ask before changes are lost when you click X or “Cancel”. Placeholders like {InstallLocation} in an own uninstall command are filled in."
+    }
+   ]
+  },
+  {
    "version": "2.67.0",
    "date": "2026-12-04",
    "items": [
@@ -9,7 +45,7 @@
      "kind": "improved",
      "audience": "admin",
      "de": "Im Zeitplan wählen Sie Pakete jetzt wie bei „Software bereitstellen“: oben suchen, anhaken, Reihenfolge durch Ziehen. Auch die anderen langen Paketlisten (verschachteltes Paket, Kiosk, Update-Paket) haben ein Suchfeld.",
-     "en": "In schedules you now choose packages like in “Software bereitstellen”: search at the top, tick, order by dragging. The other long package lists (nested package, kiosk, update package) have a search field too."
+     "en": "In schedules you now choose packages like in “Deploy software”: search at the top, tick, order by dragging. The other long package lists (nested package, kiosk, update package) have a search field too."
     }
    ]
   },
@@ -56,8 +92,8 @@
     {
      "kind": "fixed",
      "audience": "admin",
-     "de": "Fehlt eine Datei, die ein Paket braucht (z. B. die MSI oder eine Konfigurationsdatei), bekommt das Paket wieder das gelbe Ausrufezeichen und Bereitstellungen starten nicht – wie bei PDQ, auch ohne Bruchprüfung. Größe und Inhalt werden dafür nicht verglichen.",
-     "en": "If a file a package needs is missing (e.g. the MSI or a configuration file), the package gets the yellow exclamation mark again and deployments do not start – like in PDQ, also without the break check. Size and content are not compared for this."
+     "de": "Fehlt eine Datei, die ein Paket braucht (z. B. die MSI oder eine Konfigurationsdatei), bekommt das Paket wieder das gelbe Ausrufezeichen und Bereitstellungen starten nicht – auch ohne Bruchprüfung. Größe und Inhalt werden dafür nicht verglichen.",
+     "en": "If a file a package needs is missing (e.g. the MSI or a configuration file), the package gets the yellow exclamation mark again and deployments do not start – also without the break check. Size and content are not compared for this."
     }
    ]
   },

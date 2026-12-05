@@ -204,7 +204,7 @@ def prepare(computer, user, token_hash, data):
         elif mode == "central":
             pw = vnc_password()
             if not pw:
-                raise ValueError("Es ist kein zentrales VNC-Kennwort hinterlegt (Einstellungen → Fernsitzungen).")
+                raise ValueError("Es ist kein zentrales VNC-Kennwort hinterlegt (Einstellungen → Netzwerk & Fernzugriff → Fernsitzungen).")
             p["password"] = pw
             login_label = "zentrales VNC-Kennwort"
         else:

@@ -128,7 +128,8 @@ const pkOffer = (x, chosen) => !(x.cache && x.covered) || (chosen != null && Str
 // undefined on an error (then the switch jumps back). Clicks do not open the row.
 function swToggle(checked, toggle, opt = {}) {
   const el = h('input.sw', { type: 'checkbox', checked: !!checked, disabled: !!opt.disabled, title: tr(opt.title || ''),
-    'aria-label': tr(opt.label || opt.title || 'Ein/aus') });
+    // 2.67.2 (audit 2026-12): the name of the row in the accessible name - before, every switch of a list read the same
+    'aria-label': (opt.name ? `${opt.name}: ` : '') + tr(opt.label || opt.title || 'Ein/aus') });
   el.addEventListener('click', (e) => e.stopPropagation());
   el.addEventListener('dblclick', (e) => e.stopPropagation());
   el.addEventListener('change', async () => {
@@ -791,7 +792,7 @@ function table(cols, rows, opt = {}) {
     });
     const tbl = h('table', thead, tbody);
     scroll.replaceChildren(shown.length ? tbl : h('div', h('table', thead), h('div.empty',
-      typeof opt.empty === 'function' ? opt.empty(search.value.trim()) : (opt.empty || 'Keine Einträge'))));
+      typeof opt.empty === 'function' ? opt.empty(search.value.trim(), rows.length) : (opt.empty || 'Keine Einträge'))));
     foot.replaceChildren();
     if (list.length > shown.length) {
       foot.appendChild(h('span', `${shown.length} von ${list.length} angezeigt`));
@@ -887,14 +888,17 @@ function modal(title, body, buttons = [], opt = {}) {
     else if (!e.shiftKey && a === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
     else if (e.shiftKey && a === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
   };
+  // 2.39.4: editors that know whether something changed close without asking when nothing did.
+  // Editors (sticky): do not accidentally discard all input - 2.67.2 (audit 2026-12): also with the X, "Abbrechen"
+  // and the help button (before, only Esc asked)
+  const mayClose = async () => !opt.sticky || (opt.dirty && !opt.dirty())
+    || confirmDlg('Dialog schließen? Nicht gespeicherte Änderungen gehen verloren.', 'Verwerfen', true);
+  const tryClose = async () => { if (await mayClose()) close(); };
   const esc = async (e) => {
     if (e.key !== 'Escape' || root.lastChild !== bd || ctxMenu || openMenu) return;
     if (e.target && e.target.closest && e.target.closest('.cmenu, .tmenu')) return;
-    // 2.39.4: editors that know whether something changed close without asking when nothing did
-    if (!opt.sticky || (opt.dirty && !opt.dirty())) { close(); return; }
-    // Editors (sticky): do not accidentally discard all input with Esc
     e.preventDefault();
-    if (await confirmDlg('Dialog schließen? Nicht gespeicherte Änderungen gehen verloren.', 'Verwerfen', true)) close();
+    tryClose();
   };
   const foot = h('div.modal-f');
   for (const b of buttons) {
@@ -904,13 +908,13 @@ function modal(title, body, buttons = [], opt = {}) {
         try { const r = await b.onClick(close); if (r !== false && b.close !== false) close(); }
         catch (e) { toast(e.message || String(e), 'err'); }
         finally { el.disabled = false; }
-      } else close();
+      } else tryClose();
     }, { cls: b.cls, icon: b.icon });
     foot.appendChild(el);
   }
   const m = h('div.modal', { class: (opt.wide ? 'wide ' : '') + (opt.xwide ? 'xwide' : ''), role: 'dialog', 'aria-modal': 'true' },
-    h('div.modal-h', h('h2', title), opt.help ? h('button.ghost', { type: 'button', title: 'Hilfe', onclick: () => { close(); go(`#/help?s=${opt.help}`); } }, icon('help')) : null,
-      h('button.ghost', { type: 'button', onclick: close, 'aria-label': 'Schließen' }, icon('x'))),
+    h('div.modal-h', h('h2', title), opt.help ? h('button.ghost', { type: 'button', title: 'Hilfe', onclick: async () => { if (await mayClose()) { close(); go(`#/help?s=${opt.help}`); } } }, icon('help')) : null,
+      h('button.ghost', { type: 'button', onclick: tryClose, 'aria-label': 'Schließen' }, icon('x'))),
     h('div.modal-b', body), buttons.length ? foot : null);
   const bd = h('div.backdrop', { onmousedown: (e) => { if (e.target === bd && !opt.sticky) close(); } }, m);
   if (opt.key) bd.dataset.dlg = opt.key;
@@ -990,7 +994,9 @@ let fieldSeq = 0;
 function field(label, input, hint) {
   // Audit 2026-11: label linked to its control (accessible name, click on the label focuses the field)
   const lab = h('label', label);
-  const ctl = input instanceof HTMLElement && input.matches('input, select, textarea') ? input : null;
+  // 2.67.2 (audit 2026-12): also a list wrapped with its search field (selSearch) - the label names the list
+  const ctl = !(input instanceof HTMLElement) ? null : input.matches('input, select, textarea') ? input
+    : input.matches('.sel-search') ? input.querySelector('select') : null;
   if (ctl && label) { if (!ctl.id) ctl.id = `pkf-${++fieldSeq}`; lab.htmlFor = ctl.id; }
   return [lab, input, hint ? h('div.hint', hint) : null];
 }
@@ -1736,9 +1742,10 @@ function langSwitch() {
 function renderLogin(msg = '') {
   clearTimers();
   $('#modal-root').replaceChildren();
-  const user = h('input', { autocomplete: 'username', required: true, placeholder: 'benutzer oder DOMÄNE\\benutzer' });
-  const pass = h('input', { type: 'password', autocomplete: 'current-password', required: true });
-  const err = h('div.err', msg);
+  // 2.67.2 (audit 2026-12): labels linked to the fields (screen readers named the password field not at all)
+  const user = h('input', { id: 'pk-login-user', autocomplete: 'username', required: true, placeholder: 'benutzer oder DOMÄNE\\benutzer' });
+  const pass = h('input', { id: 'pk-login-pass', type: 'password', autocomplete: 'current-password', required: true });
+  const err = h('div.err', { role: 'alert' }, msg);
   const submit = h('button.primary', { type: 'submit' }, 'Anmelden');
   const form = h('form', {
     onsubmit: async (e) => {
@@ -1755,7 +1762,7 @@ function renderLogin(msg = '') {
       } catch (x) { err.textContent = x.message; pass.value = ''; pass.focus(); }
       finally { submit.disabled = false; }
     },
-  }, h('label', 'Benutzername'), user, h('label', 'Passwort'), pass, submit, err);
+  }, h('label', { for: 'pk-login-user' }, 'Benutzername'), user, h('label', { for: 'pk-login-pass' }, 'Passwort'), pass, submit, err);
   $('#app').replaceChildren(h('div.login', h('div.box',
     h('div.logo', h('img', { src: '/static/logo.svg', alt: '' }), h('div', h('b', 'POCKET KNIFE'), h('span.muted', 'Anmeldung mit Domänenkonto'))),
     form, h('div.row', { style: { marginTop: '12px', justifyContent: 'space-between' } }, websiteLink('login-web', false), langSwitch()))));
@@ -2532,7 +2539,7 @@ function filterEditor(root, schema, cols, selfId, onChange, newCond, emptyText) 
     return h('div.fcond.fmissing', wmark([`Verweis fehlt: ${tr(MISSING_KIND[kind])} „${m.name || '?'}“ – bitte neu zuordnen.`]),
       h('span', h('b', fmtT('{0} fehlt:', tr(MISSING_KIND[kind]))), ' ', h('span.raw', m.name || '?'),
         col || it.op || val ? h('span.muted', ' · ', col ? h('span.raw', col + ' ') : null, it.op ? tr(schema.op_labels[it.op] || it.op) : '', val ? h('span.raw', ' ' + val) : null) : null),
-      choices.length ? pick : h('span.muted.small', kind === 'field' ? 'Kein Feld vorhanden – unter Einstellungen → Felder anlegen.' : kind === 'scanner' ? 'Kein eigener Scanner vorhanden.' : 'Keine Sammlung vorhanden.'),
+      choices.length ? pick : h('span.muted.small', kind === 'field' ? 'Kein Feld vorhanden – unter Einstellungen → Inventar → Benutzerdefinierte Felder anlegen.' : kind === 'scanner' ? 'Kein eigener Scanner vorhanden.' : 'Keine Sammlung vorhanden.'),
       h('button.ghost', { type: 'button', title: 'Bedingung entfernen', onclick: async () => { if (!(await askRemove('Diese Bedingung entfernen?'))) return; parent.items.splice(parent.items.indexOf(it), 1); redraw(); changed(); } }, icon('x')));
   }
 
@@ -3041,7 +3048,7 @@ async function viewComputer(parts, params) {
       }, { icon: 'plug' }),
       btn('Remotedesktop', () => openRemote([{ id, name: c.name }], 'rdp'), { icon: 'monitor', title: 'RDP-Sitzung im Browser' }),
       // 2.39.6: VNC right next to it (before only under Tools) – e.g. TightVNC with the central VNC password from the settings
-      btn('VNC', () => openRemote([{ id, name: c.name }], 'vnc'), { icon: 'monitor', title: 'VNC-Sitzung im Browser (zentrales VNC-Kennwort unter Einstellungen → Fernsitzungen)' }),
+      btn('VNC', () => openRemote([{ id, name: c.name }], 'vnc'), { icon: 'monitor', title: 'VNC-Sitzung im Browser (zentrales VNC-Kennwort unter Einstellungen → Netzwerk & Fernzugriff → Fernsitzungen)' }),
       btn('Etikett', () => labelsDlg([{ id, name: c.name }]), { icon: 'print', title: 'Etikett mit Computername und Seriennummer – direkt auf einen Etikettendrucker oder als PDF' }), more));
 
   const link = (k) => () => go(`#/computer/${id}?cat=${k}`);
@@ -3561,10 +3568,10 @@ async function viewSoftware(_p, params) {
         const x = await run(() => POST('/api/software/exclusion-switch', { name: r.name, on }));
         if (!x) return undefined;
         r.excluded = x.excluded ? 1 : 0; r.excl_own = x.excl_own;
-        if (on && x.excluded && x.rule) toast(`${tr('Bleibt ausgenommen durch die Ausnahme')} ${x.rule.field_label} „${x.rule.pattern}“ – ${tr('unter „Ausnahmen …“ ändern')}`, 'err');
+        if (on && x.excluded && x.rule) toast(`${tr('Bleibt ausgenommen durch die Ausnahme')} ${tr(x.rule.field_label)} „${x.rule.pattern}“ – ${tr('unter „Ausnahmen …“ ändern')}`, 'err');
         else toast(tr(on ? 'Wird wieder auf Aktualität geprüft und aktualisiert' : 'Ausgenommen – wird nicht mehr als veraltet gezeigt und nicht automatisch aktualisiert'), 'ok');
         return !x.excluded;
-      }, { title: 'Auf Aktualität prüfen und aktualisieren (aus = Ausnahme für genau dieses Programm)' })) },
+      }, { name: r.name, title: 'Auf Aktualität prüfen und aktualisieren (aus = Ausnahme für genau dieses Programm)' })) },
     { key: 'cache', label: 'winget-Cache', cls: 'center', hidden: isOU(), value: (r) => (r.cache_id ? tr('ja') : ''), sort: (r) => (r.cache_id ? 1 : 0),
       render: (r) => (isOU() || !r.winget_id || r.ignored ? '' : swToggle(!!r.cache_id, async (on) => {
         if (on) {
@@ -3584,6 +3591,7 @@ async function viewSoftware(_p, params) {
       }, { title: 'Installer im Repository zwischenspeichern – Computer holen ihn im LAN statt aus dem Internet' })) },
     { key: 'act', label: '', nosort: true, noFilter: true, render: (r) => (r.outdated && r.winget_id ? btn('Aktualisieren', () => updateOutdated(r.winget_id), { cls: 'small' }) : '') },
   ], rows, { id: (r) => r.name, q: params.get('q') || '', sort: onlyOut ? 'outdated' : 'name', dir: onlyOut ? -1 : 1, noun: 'Programme', onRow: (r) => softwareDlg(r),
+    empty: (q, n) => (q || n ? 'Keine Einträge' : onlyOut ? 'Keine veraltete Software gefunden.' : 'Noch keine Programme – zuerst Computer scannen (Inventar → Computer → Scannen).'),
     selectable: true, onSelect: (sx) => updBtn(sx),
     onContext: (r, e, selRows) => contextMenu(e.clientX, e.clientY, [
       selRows.length === 1 ? { label: 'Details …', icon: 'list', onClick: () => softwareDlg(r) } : null,
@@ -3673,7 +3681,7 @@ async function exclusionsDlg() {
           if (!x) return undefined;
           r.disabled = on ? 0 : 1; changed = true;
           return on;
-        }, { title: 'Ausnahme ein- oder ausschalten (ausgeschaltet bleibt sie gespeichert, gilt aber nicht)' }) },
+        }, { name: r.pattern, title: 'Ausnahme ein- oder ausschalten (ausgeschaltet bleibt sie gespeichert, gilt aber nicht)' }) },
       { key: 'field_label', label: 'Feld' },
       { key: 'pattern', label: 'Muster', cls: 'mono' },
       { key: 'matches', label: 'Treffer', cls: 'right', render: (r) => (r.matches ? num(r.matches) : h('span.muted', '0')) },
@@ -3925,7 +3933,7 @@ async function viewWingetCache() {
         if (!x) return undefined;
         Object.assign(r, x);
         return x.notify_effective;
-      }, { title: 'Windows-Benachrichtigung am Client, wenn dieses Programm aus dem Cache installiert oder aktualisiert wird' }) : '') },
+      }, { name: r.name || r.winget_id, title: 'Windows-Benachrichtigung am Client, wenn dieses Programm aus dem Cache installiert oder aktualisiert wird' }) : '') },
     { key: 'checked_at', label: 'Geprüft', render: (r) => h('span', { title: fmtDate(r.checked_at) }, relTime(r.checked_at)) },
     { key: 'updated_at', label: 'Neue Version seit', hidden: true, render: (r) => fmtDate(r.updated_at) },
   ], d.entries, { id: (r) => r.id, noun: 'Programme', sort: 'winget_id', selectable: true, empty: 'Noch keine Programme im Cache – „Hinzufügen …“ oder „Aus dem Bestand …“.',
@@ -4201,7 +4209,7 @@ async function viewPackages(_p, params) {
         Object.assign(r, x);
         toast(tr(x.notify_effective ? 'Benachrichtigung am Client: an' : 'Benachrichtigung am Client: aus'), 'ok');
         return x.notify_effective;
-      }, { disabled: r.editable === false, title: 'Windows-Benachrichtigung am Client ein- oder ausschalten' }) },
+      }, { name: r.name, disabled: r.editable === false, title: r.editable === false ? 'Nur wer das Paket ändern darf, kann das umschalten.' : 'Windows-Benachrichtigung am Client ein- oder ausschalten' }) },
     { key: 'src', label: 'Quelle', cls: 'mono trunc', value: (r) => (r.type === 'winget' ? r.winget_id : r.install_file ? `${r.folder ? r.folder + '\\' : ''}${r.install_file}` : '') },
     { key: 'conditions_text', label: 'Bedingungen', cls: 'trunc', value: (r) => r.conditions_text.join(' · ') || 'alle', hidden: true },
     { key: 'tenant_name', label: 'Mandant', value: (r) => r.tenant_name || '', hidden: true },
@@ -5570,7 +5578,8 @@ async function viewDeployments() {
     { key: 'created_at', label: 'Erstellt', render: (r) => fmtDate(r.created_at) },
     { key: 'scheduled_at', label: 'Geplant', render: (r) => fmtDate(r.scheduled_at) },
     { key: 'finished_at', label: 'Beendet', render: (r) => fmtDate(r.finished_at) },
-  ], rows(), { sort: 'id', dir: -1, noun: 'Bereitstellungen', onRow: (r) => go(`#/deployment/${r.id}`) });
+  ], rows(), { sort: 'id', dir: -1, noun: 'Bereitstellungen', onRow: (r) => go(`#/deployment/${r.id}`),
+    empty: (q, n) => (q || n ? 'Keine Einträge' : 'Noch keine Bereitstellungen – mit „Neue Bereitstellung“ Software verteilen.') });
   syncMore();
   setContent(h('div', { style: { height: '100%', display: 'flex', flexDirection: 'column' } }, h('div.pane.card', { style: { flex: '1', minHeight: 0 } }, t.el),
     h('div.row.end', { style: { padding: '6px 0 0' } }, moreBtn)));
@@ -7203,7 +7212,7 @@ async function viewSettings() {
   })();
   // 2.26 Break check: full check of the fingerprints (the quick check every 5 minutes and before every run always runs)
   const integCard = h('div.card', h('div.card-h', h('h2', 'Bruchprüfung der Pakete')), h('div.card-b',
-    h('p', { style: { marginTop: 0 } }, h('b', tr('Ab 2.64.0 ist die Bruchprüfung standardmäßig aus.')), ' ', tr('Sie wirkt nur bei Paketen, bei denen sie im Paket unter „Repository-Dateien“ eingeschaltet ist – z. B. für besonders wichtige Pakete.')),
+    h('p', { style: { marginTop: 0 } }, h('b', tr('Die Bruchprüfung ist standardmäßig aus.')), ' ', tr('Sie wirkt nur bei Paketen, bei denen sie im Paket unter „Repository-Dateien“ eingeschaltet ist – z. B. für besonders wichtige Pakete.')),
     h('p.muted.small', { style: { marginTop: 0 } }, 'POCKET KNIFE merkt sich Größe, Datum und Fingerabdruck (SHA-256) der Repository-Dateien, die Pakete benutzen. Alle 5 Minuten und vor jeder Bereitstellung wird geprüft, ob sie noch so da sind – fehlt eine Datei oder hat sich die Installationsdatei geändert, wird der Lauf unterbrochen, bis jemand im Paket „Neuen Stand übernehmen“ wählt.'),
     h('div.form',
       field('Vollprüfung', h('label.chk', c('integrity_full_enabled'), 'jede Datei einmal pro Woche komplett lesen (Fingerabdruck)'),

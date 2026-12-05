@@ -392,6 +392,12 @@ def store(pid, res):
         old = json.loads(row["integrity"] or "{}")
     except ValueError:
         old = {}
+    if (res.get("light") and res.get("state") != "broken" and old.get("state") == "broken" and old.get("light")
+            and (res.get("unchecked") or any(x.get("kind") == "unreachable" for x in res.get("issues") or []))):
+        # 2.67.2 (audit 2026-12): repository not reachable (or index not read) - nothing is known about the missing
+        # files, so the mark stays. Before, every outage logged "wieder vollständig", the package looked fine and the
+        # alert came again when the server was back.
+        return
     db.ex("UPDATE packages SET integrity=? WHERE id=?", (json.dumps(public(res), ensure_ascii=False), pid))
     if res.get("light"):
         # 2.64.2: break check off - only missing files are reported
@@ -420,7 +426,7 @@ OFF = {"state": "off", "issues": [], "total": 0}
 
 
 def presence(p, live=True, snap=None):
-    """2.64.2: without the break check only this (like PDQ): is every file/folder the package names still there?
+    """2.64.2: without the break check only this: is every file/folder the package names still there?
     No size, date or fingerprint. Missing → state "broken" (yellow mark, the run does not start), else "off"."""
     res = {**OFF, "at": util.now(), "live": live, "light": True}
     rs = refs(p)
@@ -428,7 +434,7 @@ def presence(p, live=True, snap=None):
         return res
     snap = snap or _Snap(live)
     if not snap.ok():
-        return res  # index not read yet: say nothing (the run checks directly on the share)
+        return {**res, "unchecked": True}  # index not read yet: say nothing (the run checks directly on the share)
     issues = []
     for rel, kind, main in rs:
         try:
@@ -695,13 +701,50 @@ def guard(pkg, package_id=None, name=None):
     2.64.0: only for packages with the break check switched on (without a package: off)."""
     nm = name or pkg.get("name") or "?"
     if not enabled(package_id):
-        # 2.64.2: without the break check only: are all files there? (like PDQ - no size/date/fingerprint)
+        # 2.64.2: without the break check only: are all files there? (no size/date/fingerprint)
         res = presence(pkg, live=True)
         if res["state"] == "broken":
             bad = {"issues": [x for x in res["issues"] if x["level"] == "broken"], "total": None}
             raise IntegrityError(f"Nicht gestartet – Paket „{nm}“: Dateien im Repository fehlen ({summary(bad)}). "
                                  "Bitte die Datei zurücklegen oder im Paket „Datei suchen …“ wählen.", nm, res["issues"])
+        # 2.67.2 (audit 2026-12): a nested package with the break check on is checked fully, also when it runs inside
+        # another package or a schedule (schedules wrap their packages without a package ID) - before, only a manual
+        # deployment of exactly that package was stopped
+        for sub_id, sub in _nested(pkg):
+            if enabled(sub_id):
+                _full(sub, sub.get("name") or nm)
         return res
+    return _full(pkg, nm)
+
+
+def _nested(p, _depth=0):
+    """(package ID, package) of all enabled nested packages, also nested deeper."""
+    from . import deploy, steps
+    if _depth > steps.MAX_DEPTH + 1 or not p:
+        return []
+    try:
+        p = steps.normalize(dict(p))
+    except Exception:
+        return []
+    out = []
+    for _ph, st in steps.iter_steps(p):
+        if not isinstance(st, dict) or not st.get("enabled", True) or st.get("type") != "nested":
+            continue
+        sub = st.get("package")
+        row = db.q1("SELECT * FROM packages WHERE id=?", (st["package_id"],)) if st.get("package_id") else None
+        if not sub and row:
+            sub = deploy.row_to_package(row)
+        if not sub:
+            continue
+        if row and not sub.get("name"):
+            sub = dict(sub, name=row["name"])
+        out.append((st.get("package_id"), sub))
+        out += _nested(sub, _depth + 1)
+    return out
+
+
+def _full(pkg, nm):
+    """Full break check of a package before a run (size, date, fingerprint) - IntegrityError on a break."""
     res = evaluate(pkg, live=True, adopt=True, hash_now=True)
     # Audit 2.29: main file with a different modification date whose hash was not finished before the start → do not
     # simply let it run (same-size, swapped file); the hash is finished in the background

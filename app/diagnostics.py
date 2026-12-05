@@ -247,6 +247,19 @@ class Anonymizer:
                     self.alias("display", r["display_name"])
         except Exception:
             pass
+        # 2.67.2 (audit 2026-12): label printers - names are often rooms or persons, network hosts reveal the network
+        # (they appear in the log, e.g. "Etiketten auf „…“ nicht gedruckt: Drucker host:9100 …")
+        try:
+            for r in db.q("SELECT name, printer_name, host FROM label_printers"):
+                for v in (r["name"], r["printer_name"]):
+                    v = str(v or "").strip()
+                    if v:
+                        self.alias("display" if " " in v else "server", v)
+                hst = str(r["host"] or "").strip()
+                if hst and not re.match(r"^[0-9.:]+$", hst):
+                    self.alias("server", hst)
+        except Exception:
+            pass
         for c in db.q("SELECT description FROM computers WHERE COALESCE(description,'') <> ''"):
             d = c["description"].strip()
             if " " in d and 5 <= len(d) <= 120:  # single words ("Empfang") are mostly roles, not names
@@ -679,6 +692,13 @@ def _inuse(since):
         # 2.64.0: break check only for packages switched on
         "packages_break_check_on": db.val("SELECT COUNT(*) FROM packages WHERE COALESCE(integrity_check, 0) = 1", default=0),
         "packages_break_check_off": db.val("SELECT COUNT(*) FROM packages WHERE COALESCE(integrity_check, 0) = 0", default=0),
+        # 2.67.2 (audit 2026-12): packages that do not start right now - files missing (2.64.2) or a break / deviation
+        # found by the break check (2.64.0)
+        "packages_files_missing": db.val("""SELECT COUNT(*) FROM packages WHERE json_extract(integrity, '$.state')='broken'
+                                            AND COALESCE(json_extract(integrity, '$.light'), 0)""", default=0),
+        "packages_break": db.val("""SELECT COUNT(*) FROM packages WHERE json_extract(integrity, '$.state')='broken'
+                                    AND NOT COALESCE(json_extract(integrity, '$.light'), 0)""", default=0),
+        "packages_break_warn": db.val("SELECT COUNT(*) FROM packages WHERE json_extract(integrity, '$.state')='warn'", default=0),
         # 2.65.0: switches in the overviews - notification per package, exceptions of the up-to-date check (on/off)
         "packages_notify_on": db.val("SELECT COUNT(*) FROM packages WHERE notify_user='on'", default=0),
         "packages_notify_off": db.val("SELECT COUNT(*) FROM packages WHERE notify_user='off'", default=0),
@@ -728,10 +748,10 @@ NOT_IN_DIAGNOSTICS = {
                                   "software.no_remove", "software.excluded", "computers.win_update_info")},
     **{k: _NN_CONFIG for k in ("tenants.allow_packages", "tenants.ou_ever", "tenants.allow_scripts", "tenants.collection_ids",
                                "tenants.quota_mb", "update_rules.rule_type", "update_rules.package_id", "update_rules.migrated",
-                               "collections.ad_kind", "computers.scan_allowed", "winget_cache.detect_version", "winget_cache.ignore_hash",
+                               "collections.ad_kind", "computers.scan_allowed", "winget_cache.detect_version",
                                "winget_cache.remote_sig", "winget_cache.inst_arch", "scan_profiles.scanner_types",
                                "scan_profiles.builtin_key", "packages.conditions", "packages.folder_name", "packages.rescan_profile_id",
-                               "packages.notify_user", "packages.integrity", "packages.ou_edit", "schedules.ou_edit",
+                               "packages.ou_edit", "schedules.ou_edit",
                                "kiosk_items.icon_type", "schedules.window")},
     **{k: _NN_INTERNAL for k in ("computers.verified_at", "computers.addr_detail", "computers.addr_checked_at",
                                  "computers.ad_missing_since", "computers.online_since", "scan_history.profile_id",
@@ -892,7 +912,14 @@ def _inventory_info(since, an):
                                                      + json_array_length(COALESCE(json_extract(p.steps, '$.post'), '[]')) > 0"""),
           # 2.61.0: cache entries whose manifest has "Upgrade" switches (only used when updating, like winget)
           "cache_entries": v("SELECT COUNT(*) FROM winget_cache"),
-          "cache_with_upgrade_switches": v("SELECT COUNT(*) FROM winget_cache WHERE COALESCE(upgrade_args, '') != ''")}
+          "cache_with_upgrade_switches": v("SELECT COUNT(*) FROM winget_cache WHERE COALESCE(upgrade_args, '') != ''"),
+          # 2.67.2 (audit 2026-12): cache entries without the catalog checksum (admin opt-in "Prüfsumme nicht verlangen")
+          "cache_ignore_hash": v("SELECT COUNT(*) FROM winget_cache WHERE COALESCE(ignore_hash, 0) = 1")}
+    try:  # 2.67.2: cache packages hidden in the package list because an own package covers the program (2.66.1)
+        from . import deploy
+        wg["cache_packages_covered"] = len(deploy.covered_cache_packages())
+    except Exception as e:  # noqa: BLE001 - never stop the package
+        wg["cache_packages_covered_error"] = type(e).__name__
     try:  # 2.63.0: outdated programs with exactly one / several own packages (counts only, at most 300 IDs checked)
         from . import deploy
         libn = [len(deploy.library_update_packages(r["w"])) for r in db.q(
