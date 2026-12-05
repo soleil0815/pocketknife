@@ -13571,6 +13571,66 @@ def _():
         for x in made_t:
             db.ex("DELETE FROM tenants WHERE id=?", (x,))
 
+@test("2.67.3 winget cache: the same program installed with the other installer type (7-Zip EXE next to the MSI) is removed before the cache installs - only the POCKET KNIFE version stays; generated step renewed, own steps kept")
+def _():
+    from app import deploy, pslint, wingetcache
+    made_c, made_p, made_w = [], [], []
+    try:
+        cid = db.ex("INSERT INTO computers(name, created_at) VALUES('PC-26730', ?)", (util.now(),))
+        made_c.append(cid)
+        msi = "{23170F69-40C1-2702-2606-000001000000}"
+        db.ex("INSERT INTO software(computer_id, name, version, product_code, winget_id, winget_sure) VALUES(?, '7-Zip 26.05 (x64)', '26.05', '7-Zip', 'Test.Zip2673', 1)", (cid,))
+        db.ex("INSERT INTO software(computer_id, name, version, product_code, winget_id, winget_sure) VALUES(?, '7-Zip 26.06 (x64 edition)', '26.06', ?, 'Test.Zip2673', 1)", (cid, msi))
+        db.ex("INSERT INTO software(computer_id, name, version, product_code, winget_id, winget_sure) VALUES(?, 'Unsicher', '1', 'Fremd', 'Test.Zip2673', 0)", (cid,))
+        man = {"PackageName": "7-Zip", "PackageVersion": "26.06", "Installers": [
+            {"InstallerType": "exe", "Architecture": "x64", "InstallerSwitches": {"Silent": "/S"}},
+            {"InstallerType": "wix", "Architecture": "x64"}]}
+        assert wingetcache._other_type_keys("Test.Zip2673", True) == ["7-Zip"], "MSI cache: the EXE installation goes (not unsure rows)"
+        assert wingetcache._other_type_keys("Test.Zip2673", False) == [msi], "EXE cache: the MSI installation goes"
+        st = wingetcache.other_type_step("Test.Zip2673", man, {"install_type": "msi", "product_code": msi})
+        sc = st["script"]
+        assert st["id"] == "wc-other" and st["on_error"] == "continue" and st["ignore_errors"]
+        assert "$keys = @('7-Zip')" in sc and "$switch = '/S'" in sc and f"$repair = '{msi}'" in sc and "/fomus" in sc
+        assert "exit" not in sc.split() and "-ErrorAction Stop" not in sc and "Add-Type" not in sc
+        assert [f for f in pslint.check(sc)] == [], pslint.check(sc)
+        assert wingetcache.other_type_step("Test.Nothing2673", man, {"install_type": "msi"}) is None
+        pw = os.environ.get("PK_PWSH")
+        if pw and os.path.exists(pw):
+            import subprocess
+            chk = ("$e = $null; $null = [System.Management.Automation.Language.Parser]::ParseInput($env:PKS, [ref]$null, [ref]$e); "
+                   "if ($e) { $e | ForEach-Object { $_.Message } } else { 'PARSE-OK' }")
+            r = subprocess.run([pw, "-NoProfile", "-NonInteractive", "-Command", chk], capture_output=True, text=True, timeout=60,
+                               env={**os.environ, "PKS": sc})
+            assert "PARSE-OK" in r.stdout, r.stdout + r.stderr
+        # the cache package: generated step first, own steps kept, renewed on a new version
+        e = {"winget_id": "Test.Zip2673", "name": "7-Zip", "package_id": None}
+        p = {"install_type": "msi", "arguments": "/qn", "detect_name": "7-Zip", "detect_version": "26.06", "product_code": msi, "success_codes": "0,3010"}
+        pid = wingetcache._save_package(e, man, p, "winget-cache/Test.Zip2673/26.06", "7z.msi")
+        made_p.append(pid)
+        made_w.append(db.ex("INSERT INTO winget_cache(winget_id, package_id, version, status) VALUES('Test.Zip2673', ?, '26.06', 'ok')", (pid,)))
+        steps_ = json.loads(db.val("SELECT steps FROM packages WHERE id=?", (pid,)))
+        assert [x["id"] for x in steps_["pre"]] == ["wc-other"], steps_["pre"]
+        assert deploy.cache_package_with_steps("Test.Zip2673") is None, "the generated step is not an own step (2.63.0)"
+        steps_["pre"].append({"id": "own1", "type": "command", "command": "echo eigen", "enabled": True})
+        db.ex("UPDATE packages SET steps=? WHERE id=?", (json.dumps(steps_), pid))
+        e["package_id"] = pid
+        wingetcache._save_package(e, dict(man, PackageVersion="26.07"), dict(p, detect_version="26.07"), "winget-cache/Test.Zip2673/26.07", "7z.msi")
+        steps2 = json.loads(db.val("SELECT steps FROM packages WHERE id=?", (pid,)))
+        assert [x["id"] for x in steps2["pre"]] == ["wc-other", "own1"], steps2["pre"]
+        # nothing of the other type any more: the generated step disappears
+        db.ex("DELETE FROM software WHERE computer_id=? AND product_code='7-Zip'", (cid,))
+        wingetcache._save_package(e, dict(man, PackageVersion="26.08"), dict(p, detect_version="26.08"), "winget-cache/Test.Zip2673/26.08", "7z.msi")
+        assert [x["id"] for x in json.loads(db.val("SELECT steps FROM packages WHERE id=?", (pid,)))["pre"]] == ["own1"]
+    finally:
+        for x in made_w:
+            db.ex("DELETE FROM winget_cache WHERE id=?", (x,))
+        for x in made_p:
+            db.ex("DELETE FROM packages WHERE id=?", (x,))
+        for x in made_c:
+            db.ex("DELETE FROM software WHERE computer_id=?", (x,))
+            db.ex("DELETE FROM computers WHERE id=?", (x,))
+
+
 
 def main():
     ok = 0

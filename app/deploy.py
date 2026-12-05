@@ -185,7 +185,8 @@ def cache_package_with_steps(wid):
         st = json.loads(row.get("steps") or "{}")
     except ValueError:
         return None
-    own = [x for ph in ("pre", "post") for x in (st.get(ph) or []) if x.get("enabled", True)]
+    # 2.67.3: the generated step "other installer type" is not an own step of the admin
+    own = [x for ph in ("pre", "post") for x in (st.get(ph) or []) if x.get("enabled", True) and x.get("id") != "wc-other"]
     return row if own else None
 
 

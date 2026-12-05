@@ -6979,5 +6979,9 @@
  "Die OU-Admins dieser Mandanten sehen den Drucker im Etikettendialog und drucken darauf. Keiner angehakt = nur Hauptadmins.": "The OU admins of these tenants see the printer in the label dialog and print on it. None ticked = main admins only.",
  "Mandanten:": "Tenants:",
  "nur Hauptadmins": "main admins only",
- "Je Zeitplan: Ziele nach Status, häufigste Meldungen, bei winget-Updates was ein Lauf jetzt aktualisieren würde, mit welchem Paket, und was mit welchem Grund ausgelassen wird.": null
+ "Je Zeitplan: Ziele nach Status, häufigste Meldungen, bei winget-Updates was ein Lauf jetzt aktualisieren würde, mit welchem Paket, und was mit welchem Grund ausgelassen wird.": null,
+ "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART": null,
+ "/uninstall /quiet /norestart": null,
+ "[/\\-][A-Za-z][A-Za-z /\\-]{0,40}": null,
+ "Andere Installationsart entfernen (winget-Cache)": "Remove other installer type (winget cache)"
 }

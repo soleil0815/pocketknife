@@ -913,6 +913,9 @@ def _inventory_info(since, an):
           "cache_packages_with_own_steps": v("""SELECT COUNT(*) FROM winget_cache w JOIN packages p ON p.id = w.package_id
                                                  WHERE json_array_length(COALESCE(json_extract(p.steps, '$.pre'), '[]'))
                                                      + json_array_length(COALESCE(json_extract(p.steps, '$.post'), '[]')) > 0"""),
+          # 2.67.3: cache packages that first remove an installation of the other installer type (EXE next to MSI)
+          "cache_packages_other_type_step": v("""SELECT COUNT(*) FROM winget_cache w JOIN packages p ON p.id = w.package_id
+                                                  WHERE p.steps LIKE '%"wc-other"%'"""),
           # 2.61.0: cache entries whose manifest has "Upgrade" switches (only used when updating, like winget)
           "cache_entries": v("SELECT COUNT(*) FROM winget_cache"),
           "cache_with_upgrade_switches": v("SELECT COUNT(*) FROM winget_cache WHERE COALESCE(upgrade_args, '') != ''"),
@@ -1055,7 +1058,7 @@ Dateien
   update_status.json   Update-Status: Microsoft-Abgleich, Stände je Status, Office-Installationen je Produkt/Kanal/Version
                        leistung.json enthält außerdem: Dauer jeder Seite seit dem Start, Größe der Scan-Ergebnisse je Bereich,
                        Datenbank je Tabelle, Fernsitzungen, Hintergrundaufgaben und tägliche Läufe (mit Fehlern)
-  inventar.json        Scan-Fehler je Bereich, winget-Zuordnung (mit winget-Cache-Einträgen und solchen mit Upgrade-Schaltern bzw. eigenen Schritten, veralteten Programmen mit einem oder mehreren eigenen Paketen, winget-Zeitplänen mit/ohne eigene Pakete und zurückgesetzten Verläufen), Clients (PowerShell-Version, Sprachmodus, winget, Edition,
+  inventar.json        Scan-Fehler je Bereich, winget-Zuordnung (mit winget-Cache-Einträgen und solchen mit Upgrade-Schaltern bzw. eigenen Schritten bzw. Entfernen einer anderen Installationsart, veralteten Programmen mit einem oder mehreren eigenen Paketen, winget-Zeitplänen mit/ohne eigene Pakete und zurückgesetzten Verläufen), Clients (PowerShell-Version, Sprachmodus, winget, Edition,
                        ESU, Entra/MDM, Virtualisierung, Office Klick-und-Los, Secure Boot, SMB1 … – nur Anzahlen),
                        Gruppenrichtlinien-Verlauf und gpresult seit dem Start (Aufrufe, Fehler, Dauer, Auswertungsqualität),
                        Tools (je Typ, gpupdate-Zeilen ohne Antwort)
