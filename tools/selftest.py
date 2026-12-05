@@ -12503,7 +12503,8 @@ def _():
         db.set_setting("label_size", old_size or "62x29")
         # OU admins: network printers and printers on computers of their area only; settings closed
         access.computer_ids = lambda u: set()
-        assert [p["id"] for p in m._label_printers_for({"username": "ou"})] == [net]
+        # 2.67.2: a network printer only for OU admins of the tenants it is assigned to (Audit 2026-12) - here none
+        assert [p["id"] for p in m._label_printers_for({"username": "ou"})] == []
         access.computer_ids = o_ids
         assert ("POST", "/api/labels/print") in access.ROUTES and not any("/api/label-printers" in k[1] for k in access.ROUTES)
         st = diagnostics._stats("2000-01-01", lambda x: x)["labels"]
@@ -13486,6 +13487,50 @@ def _():
         for x in made_c:
             db.ex("DELETE FROM schedule_targets WHERE computer_id=?", (x,))
             db.ex("DELETE FROM computers WHERE id=?", (x,))
+
+
+@test("Audit 2026-12: network label printers belong to tenants - only the OU admins of the assigned tenants see and use them (none = main admins only); USB printers follow their computer")
+def _():
+    from app import access, labelprint
+    from app import main as _m
+    made_t, made_p = [], []
+    try:
+        ta = db.ex("INSERT INTO tenants(name) VALUES('Nord LP2612')")
+        tb = db.ex("INSERT INTO tenants(name) VALUES('Süd LP2612')")
+        made_t += [ta, tb]
+        v = labelprint.clean({"lang": "zebra", "kind": "net", "host": "10.0.10.50", "port": 9100, "dpi": 203, "name": "Zebra Süd",
+                              "tenant_ids": [tb, "x", 999999]})
+        assert json.loads(v["tenant_ids"]) == [tb], v["tenant_ids"]
+        assert labelprint.clean({"lang": "zebra", "kind": "net", "host": "10.0.10.51", "dpi": 203})["tenant_ids"] is None
+        pid_b = _m._label_printer_save({"lang": "zebra", "kind": "net", "host": "10.0.10.50", "port": 9100, "dpi": 203, "name": "Zebra Süd LP", "tenant_ids": [tb]})
+        pid_0 = _m._label_printer_save({"lang": "zebra", "kind": "net", "host": "10.0.10.51", "port": 9100, "dpi": 203, "name": "Zebra zentral LP"})
+        made_p += [pid_b, pid_0]
+        main_admin = {"username": "haupt", "scope": None}
+        ou_a = {"username": "ou-nord", "scope": [ta]}
+        ou_b = {"username": "ou-sued", "scope": [tb]}
+        ids = lambda u: {p["id"] for p in _m._label_printers_for(u)}  # noqa: E731
+        assert {pid_b, pid_0} <= ids(main_admin)
+        assert pid_b in ids(ou_b) and pid_0 not in ids(ou_b)
+        assert not ({pid_b, pid_0} & ids(ou_a)), "foreign tenant: neither sees nor uses it"
+        saved = (access.check_ids, labelprint.send_net)
+        sent = []
+        access.check_ids = lambda u, x: [1]
+        labelprint.send_net = lambda *a, **k: sent.append(a)
+        try:
+            must_fail(lambda: _m.api_labels_print({"printer_id": pid_b, "ids": [1]}, user=ou_a))
+        finally:
+            access.check_ids, labelprint.send_net = saved
+        assert not sent, "nothing sent to the foreign tenant's printer"
+        api = _m.api_label_printers(main_admin)
+        row = next(p for p in api["printers"] if p["id"] == pid_b)
+        assert row["tenant_ids"] == [tb] and {"id": tb, "name": "Süd LP2612"} in api["tenants"]
+        js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "app.js"), encoding="utf-8").read()
+        assert "field('Mandanten', h('div.chk-row'" in js and "tenant_ids: tBoxes.map(" in js and "tr('nur Hauptadmins')" in js
+    finally:
+        for x in made_p:
+            db.ex("DELETE FROM label_printers WHERE id=?", (x,))
+        for x in made_t:
+            db.ex("DELETE FROM tenants WHERE id=?", (x,))
 
 
 def main():

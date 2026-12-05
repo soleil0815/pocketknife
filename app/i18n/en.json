@@ -6975,5 +6975,8 @@
  "Nur wer das Paket ändern darf, kann das umschalten.": "Only someone who may change the package can switch this.",
  "Umleitung auf eine unverschlüsselte Adresse (http) – abgebrochen.": "Redirect to an unencrypted address (http) – cancelled.",
  "GitHub nennt keine Prüfsumme für {0} – nicht heruntergeladen. Später erneut versuchen.": "GitHub gives no checksum for {0} – not downloaded. Try again later.",
- "Update-Paket für {0}": "Update package for {0}"
+ "Update-Paket für {0}": "Update package for {0}",
+ "Die OU-Admins dieser Mandanten sehen den Drucker im Etikettendialog und drucken darauf. Keiner angehakt = nur Hauptadmins.": "The OU admins of these tenants see the printer in the label dialog and print on it. None ticked = main admins only.",
+ "Mandanten:": "Tenants:",
+ "nur Hauptadmins": "main admins only"
 }

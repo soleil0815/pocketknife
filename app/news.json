@@ -30,6 +30,12 @@
      "en": "Emergency access sessions end at every restart; the Windows sign-in at the kiosk needs a known domain; downloads without a checksum or over http are refused."
     },
     {
+     "kind": "security",
+     "audience": "admin",
+     "de": "Netzwerk-Etikettendrucker gehören jetzt zu Mandanten: Im Drucker (Einstellungen → Inventar → Etiketten) haken Sie an, wessen OU-Admins ihn benutzen dürfen. Bestehende Netzwerkdrucker sind nach dem Update nur für Hauptadmins da, bis Sie Mandanten anhaken.",
+     "en": "Network label printers now belong to tenants: in the printer (Settings → Inventory → Labels) tick whose OU admins may use it. After the update existing network printers are for main admins only until you tick tenants."
+    },
+    {
      "kind": "improved",
      "audience": "admin",
      "de": "Editoren fragen auch beim X und bei „Abbrechen“, bevor Änderungen verloren gehen. Platzhalter wie {InstallLocation} im eigenen Deinstallationsbefehl werden ersetzt.",

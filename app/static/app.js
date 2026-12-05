@@ -2368,7 +2368,10 @@ async function labelPrinters(box) {
   const rows = d.printers.map((p) => h('tr',
     h('td', h('span.raw', p.name), p.problem ? h('div.small.warn', tr(p.problem)) : null, p.last_error ? h('div.small.err', fmtT('Zuletzt: {0}', tr(p.last_error))) : null),
     h('td', tr(p.lang_label) + (p.dpi && p.lang === 'zebra' ? ` · ${p.dpi} dpi` : '')),
-    h('td', p.kind === 'usb' ? h('span', h('span.raw', p.computer || '?'), ' · ', h('span.raw', p.printer_name || '')) : h('span.raw', `${p.host}:${p.port}`)),
+    h('td', p.kind === 'usb' ? h('span', h('span.raw', p.computer || '?'), ' · ', h('span.raw', p.printer_name || ''))
+      : h('span', h('span.raw', `${p.host}:${p.port}`), (d.tenants || []).length ? h('div.small.muted', (p.tenant_ids || []).length
+        ? h('span', tr('Mandanten:'), ' ', h('span.raw', (d.tenants || []).filter((t) => p.tenant_ids.includes(t.id)).map((t) => t.name).join(', ')))
+        : tr('nur Hauptadmins')) : null)),
     h('td.actions', btn('Testetikett', async () => {
       try { await POST(`/api/label-printers/${p.id}/test`); toast(tr('Testetikett gedruckt.')); } catch (e) { toast(tr(e.message), 'err'); labelPrinters(box); }
     }, { cls: 'ghost', icon: 'print' }),
@@ -2413,7 +2416,16 @@ function labelPrinterDlg(d, p, done) {
   let tq;
   q.oninput = () => { clearTimeout(tq); tq = setTimeout(load, 300); };
   const usbPart = h('div.full.form', field('Computer', q, 'Der Computer, an dem der Drucker per USB hängt.'), field('Drucker', pick), found);
-  const netPart = h('div.full.form', field('Adresse', host), field('Port', port, 'Meist 9100 (Rohdaten).'));
+  // 2.67.2 (audit 2026-12): network printers are assigned to tenants - only their OU admins see and use them
+  const tSel = new Set(v.tenant_ids || []);
+  const tBoxes = (d.tenants || []).map((t) => {
+    const cb = h('input', { type: 'checkbox', checked: tSel.has(t.id), value: t.id });
+    return h('label.chk', cb, ' ', h('span.raw', t.name));
+  });
+  const tenantPart = (d.tenants || []).length
+    ? field('Mandanten', h('div.chk-row', { role: 'group', 'aria-label': 'Mandanten' }, ...tBoxes), 'Die OU-Admins dieser Mandanten sehen den Drucker im Etikettendialog und drucken darauf. Keiner angehakt = nur Hauptadmins.')
+    : [];
+  const netPart = h('div.full.form', field('Adresse', host), field('Port', port, 'Meist 9100 (Rohdaten).'), ...tenantPart);
   const showKind = () => { usbPart.style.display = kind.value === 'usb' ? '' : 'none'; netPart.style.display = kind.value === 'net' ? '' : 'none'; };
   kind.onchange = showKind;
   lang.onchange = fillDpi;
@@ -2426,7 +2438,8 @@ function labelPrinterDlg(d, p, done) {
     field('Name', name, 'So erscheint der Drucker im Etikettendialog.')),
   [{ label: 'Abbrechen' }, { label: 'Speichern', cls: 'primary', onClick: async () => {
     const body = { name: name.value, lang: lang.value, kind: kind.value, dpi: Number(dpi.value) || 0, host: host.value, port: Number(port.value) || 9100,
-      computer_id: chosen ? chosen.computer_id : 0, printer_name: chosen ? chosen.printer_name : '' };
+      computer_id: chosen ? chosen.computer_id : 0, printer_name: chosen ? chosen.printer_name : '',
+      tenant_ids: tBoxes.map((l) => l.querySelector('input')).filter((c) => c.checked).map((c) => Number(c.value)) };
     try {
       if (p) await PUT(`/api/label-printers/${p.id}`, body); else await POST('/api/label-printers', body);
     } catch (e) { toast(tr(e.message), 'err'); return false; }

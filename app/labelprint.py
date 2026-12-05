@@ -20,6 +20,7 @@ another printer or to the PDF.
 """
 from __future__ import annotations
 
+import json
 import math
 import re
 import secrets
@@ -201,7 +202,27 @@ def clean(data: dict) -> dict:
         default_name = f"{LANGS[lang]} {host}"
     name = " ".join(str(data.get("name") or "").split())[:80] or default_name[:80]
     out["name"] = name
+    # 2.67.2: network printers belong to tenants - only their OU admins see and use them (empty = main admins only).
+    # A USB printer follows its computer (OU admins of the computer's area).
+    out["tenant_ids"] = None
+    if kind == "net":
+        want = set()
+        for t in data.get("tenant_ids") or []:
+            try:
+                want.add(int(t))
+            except (TypeError, ValueError):
+                continue
+        have = {r["id"] for r in db.q("SELECT id FROM tenants")} if want else set()
+        out["tenant_ids"] = json.dumps(sorted(want & have)) if want & have else None
     return out
+
+
+def tenants_of(p: dict) -> list[int]:
+    """Tenants a network label printer is assigned to (2.67.2)."""
+    try:
+        return [int(x) for x in json.loads(p.get("tenant_ids") or "[]")]
+    except (TypeError, ValueError):
+        return []
 
 
 def listing() -> list[dict]:

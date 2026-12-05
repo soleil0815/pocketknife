@@ -617,6 +617,9 @@ def _stats(since, an):
                    "size": db.setting("label_size") if db.setting("label_size") in _labels.SIZES else "own",
                    "printers": {f"{r['lang']}/{r['kind']}": r["n"] for r in db.q("SELECT lang, kind, COUNT(*) n FROM label_printers GROUP BY lang, kind")},
                    "printers_with_error": db.val("SELECT COUNT(*) FROM label_printers WHERE COALESCE(last_error, '') != ''", (), 0),
+                   # 2.67.2: network printers assigned to tenants (for their OU admins) / only for main admins
+                   "net_printers_for_tenants": db.val("SELECT COUNT(*) FROM label_printers WHERE kind='net' AND COALESCE(tenant_ids, '') NOT IN ('', '[]')", (), 0),
+                   "net_printers_main_only": db.val("SELECT COUNT(*) FROM label_printers WHERE kind='net' AND COALESCE(tenant_ids, '') IN ('', '[]')", (), 0),
                    "direct_prints": db.val("SELECT COUNT(*) FROM logs WHERE ts >= ? AND message LIKE 'Etiketten gedruckt:% auf „%'", (since,), 0),
                    "direct_failed": db.val("SELECT COUNT(*) FROM logs WHERE ts >= ? AND message LIKE 'Etiketten auf „%nicht gedruckt:%'", (since,), 0)},
     }
