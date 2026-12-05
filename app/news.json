@@ -2,6 +2,18 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.68.0",
+   "date": "2026-12-06",
+   "items": [
+    {
+     "kind": "improved",
+     "audience": "admin",
+     "de": "winget-Updates räumen doppelte Installationen auf: Ist ein Programm auf einem Rechner zweimal installiert (z. B. 7-Zip als EXE und als MSI), bleibt nach dem Update die neueste Installation, die ältere wird still entfernt – auch ohne winget-Cache.",
+     "en": "winget updates clean up duplicate installations: if a program is installed twice on a computer (e.g. 7-Zip as EXE and as MSI), the newest installation stays after the update and the older one is removed silently – also without the winget cache."
+    }
+   ]
+  },
+  {
    "version": "2.67.3",
    "date": "2026-12-05",
    "items": [

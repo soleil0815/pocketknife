@@ -228,10 +228,28 @@ def update_with_package(row, wid, ids, user, pkg_name=None, **kw):
     return create(pkg, ids, user, package_id=row["id"], **kw)
 
 
+def duplicate_keys(wid):
+    """2.68.0: uninstall keys (inventory, reliable mapping) of this program - only if some computer has it installed
+    twice (e.g. 7-Zip as EXE and as MSI). Then a winget update afterwards removes the older one. [] = never twice."""
+    rows = db.q("SELECT computer_id, product_code FROM software WHERE lower(winget_id)=lower(?) AND COALESCE(winget_sure, 1)=1 "
+                "AND product_code IS NOT NULL AND product_code != '' AND COALESCE(hive, '') != 'MSIX'", (str(wid or ""),))
+    per: dict = {}
+    for r in rows:
+        per.setdefault(r["computer_id"], set()).add(str(r["product_code"]).strip())
+    if not any(len(v) > 1 for v in per.values()):
+        return []
+    keys = {k for v in per.values() for k in v if re.fullmatch(r"[^\\/\x00-\x1f]{1,200}", k)}
+    return sorted(keys)[:40]
+
+
 def adhoc_winget(wid, action="upgrade", scope=None):
     p = {"name": f"winget {action} {wid}", "type": "winget", "winget_id": wid, "winget_action": action,
          "winget_scope": scope if scope is not None else db.setting("winget_scope"), "reboot": "never", "rescan": 1,
          "timeout_min": db.setting("deploy_timeout_minutes")}
+    if action in ("upgrade", "install"):
+        dk = duplicate_keys(wid)
+        if dk:
+            p["dedupe_keys"] = dk  # 2.68.0: afterwards only the newest installation stays
     validate_package(p)
     return p
 
@@ -420,7 +438,75 @@ if ($global:PKExit -eq -1978335189) {
   elseif ($pkT -match 'does not apply to your system|nicht f\\S{1,2}r Ihr System') { $global:PKExit = 9012 }
 }
 """
+    if act and p.get("dedupe_keys"):
+        body += dedupe_ps(p["dedupe_keys"], argline)
     return _winget_find() + body
+
+
+def dedupe_ps(keys, argline):
+    """2.68.0: after every winget update/installation of this ID - also "no applicable update" or a failure: is the program installed twice (EXE and MSI, two uninstall keys)? Then
+    the newest stays and the others are removed silently (MSI: msiexec /x; otherwise QuietUninstallString or a known
+    uninstaller with its switch). Both may share one folder: an MSI that stays is repaired, an EXE that stays is
+    installed once more by winget (--force). Same version: the MSI stays (like winget prefers MSI). The result of the
+    update is not changed by this."""
+    reinstall = re.sub(r"^upgrade ", "install ", argline) + " --force"
+    return f"""
+if ($null -ne $wg) {{
+  $pkKeep = $global:PKExit
+  $pkKeys = @({', '.join(util.psq(k) for k in keys)})
+  $pkRoots = @('HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall', 'HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall')
+  $pkFound = @()
+  foreach ($k in $pkKeys) {{ foreach ($r in $pkRoots) {{ $pp = $r + '\\' + $k; if (Test-Path -LiteralPath $pp) {{ $pkFound += ,@($k, $pp) }} }} }}
+  if ($pkFound.Count -gt 1) {{
+    # newest version first (numbers compared part by part, without .NET types)
+    $pkBest = $null; $pkBestV = @()
+    foreach ($f in $pkFound) {{
+      $dv = [string](Get-ItemProperty -LiteralPath $f[1]).DisplayVersion
+      $parts = @(); foreach ($x in ($dv -split '[^0-9]+')) {{ if ($x -ne '') {{ $parts += [int64]$x }} }}
+      $newer = $false; $same = $true
+      if ($null -eq $pkBest) {{ $newer = $true }} else {{
+        $n = $parts.Count; if ($pkBestV.Count -gt $n) {{ $n = $pkBestV.Count }}
+        for ($i = 0; $i -lt $n; $i++) {{
+          $a = 0; $b = 0; if ($i -lt $parts.Count) {{ $a = $parts[$i] }}; if ($i -lt $pkBestV.Count) {{ $b = $pkBestV[$i] }}
+          if ($a -gt $b) {{ $newer = $true; $same = $false; break }}; if ($a -lt $b) {{ $same = $false; break }}
+        }}
+        # same version twice: the MSI stays (winget and the cache prefer MSI)
+        if ($same -and $f[0] -match '^[{{][0-9A-Fa-f-]{{36}}[}}]$' -and $pkBest[0] -notmatch '^[{{][0-9A-Fa-f-]{{36}}[}}]$') {{ $newer = $true }}
+      }}
+      if ($newer) {{ $pkBest = $f; $pkBestV = $parts }}
+    }}
+    Write-Output ('Doppelt installiert - es bleibt: ' + (Get-ItemProperty -LiteralPath $pkBest[1]).DisplayName)
+    $pkGone = 0
+    foreach ($f in $pkFound) {{
+      if ($f[1] -eq $pkBest[1]) {{ continue }}
+      $v = Get-ItemProperty -LiteralPath $f[1]
+      $un = [string]$v.UninstallString; $low = $un.ToLower(); $cmd = ''
+      if ($f[0] -match '^[{{][0-9A-Fa-f-]{{36}}[}}]$') {{ $cmd = 'msiexec.exe /x ' + $f[0] + ' /qn /norestart' }}
+      elseif ($v.QuietUninstallString) {{ $cmd = [string]$v.QuietUninstallString }}
+      elseif ($low -match 'unins[0-9][0-9][0-9][.]exe') {{ $cmd = $un + ' /VERYSILENT /SUPPRESSMSGBOXES /NORESTART' }}
+      elseif ($low -match '(uninstall.helper[.]exe|uninst(all)?[.]exe|uninstaller[.]exe)') {{ $cmd = $un + ' /S' }}
+      if (-not $cmd) {{ Write-Output ('Bleibt installiert (kein stiller Deinstallationsbefehl): ' + $v.DisplayName); continue }}
+      Write-Output ('Ältere Installation entfernen: ' + $v.DisplayName + ' ' + $v.DisplayVersion)
+      Write-Output ('> ' + $cmd)
+      $pr = Start-Process -FilePath 'cmd.exe' -ArgumentList ('/c "' + $cmd + '"') -Wait -PassThru -WindowStyle Hidden
+      Write-Output ('Exitcode: ' + $pr.ExitCode)
+      for ($i = 0; $i -lt 60 -and (Test-Path -LiteralPath $f[1]); $i++) {{ Start-Sleep -Seconds 3 }}
+      if (-not (Test-Path -LiteralPath $f[1])) {{ $pkGone++ }}
+    }}
+    if ($pkGone -gt 0) {{
+      if ($pkBest[0] -match '^[{{][0-9A-Fa-f-]{{36}}[}}]$') {{
+        Write-Output 'Verbliebene MSI-Installation reparieren (gemeinsamer Ordner).'
+        $pr = Start-Process -FilePath 'msiexec.exe' -ArgumentList ('/fomus ' + $pkBest[0] + ' /qn /norestart') -Wait -PassThru -WindowStyle Hidden
+        Write-Output ('Exitcode: ' + $pr.ExitCode)
+      }} else {{
+        Write-Output 'Verbliebene Installation noch einmal über winget einspielen (gemeinsamer Ordner).'
+        PK-Run $wg {util.psq(reinstall)}
+      }}
+    }}
+  }}
+  $global:PKExit = $pkKeep
+}}
+"""
 
 
 def _detect(p):
