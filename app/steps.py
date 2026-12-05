@@ -566,6 +566,8 @@ def legacy_steps(p):
         st.update({"source": "winget", "winget_id": p.get("winget_id") or "", "winget_action": p.get("winget_action") or "install",
                    "winget_version": p.get("winget_version") or "", "winget_scope": p.get("winget_scope") or "",
                    "extra_args": p.get("extra_args") or "", "success_codes": "0,3010,1641"})
+        if p.get("dedupe_keys"):
+            st["dedupe_keys"] = list(p["dedupe_keys"])  # 2.68.0: winget update removes a second, older installation
     elif p.get("install_type") == "script":
         st = {**st, "type": "powershell", "script": p.get("script") or "", "success_codes": p.get("success_codes") or "0"}
     else:

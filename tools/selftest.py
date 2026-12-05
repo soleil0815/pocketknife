@@ -13630,6 +13630,88 @@ def _():
             db.ex("DELETE FROM software WHERE computer_id=?", (x,))
             db.ex("DELETE FROM computers WHERE id=?", (x,))
 
+@test("2.68.0 winget update (without cache): a program installed twice (EXE and MSI) - afterwards the newest installation stays, the older is removed silently, the remaining one is repaired; nothing changes for programs never installed twice")
+def _():
+    from app import deploy, pslint, steps
+    made_c, dids = [], []
+    try:
+        cid = db.ex("INSERT INTO computers(name, created_at) VALUES('PC-2680', ?)", (util.now(),))
+        made_c.append(cid)
+        msi = "{23170F69-40C1-2702-2606-000001000000}"
+        db.ex("INSERT INTO software(computer_id, name, version, product_code, winget_id, winget_sure) VALUES(?, '7-Zip 26.05 (x64)', '26.05', '7-Zip', 'Test.Dup2680', 1)", (cid,))
+        assert deploy.duplicate_keys("Test.Dup2680") == [] and "dedupe_keys" not in deploy.adhoc_winget("Test.Dup2680")
+        assert "Doppelt installiert" not in deploy._winget_body(deploy.adhoc_winget("Test.Dup2680"))
+        db.ex("INSERT INTO software(computer_id, name, version, product_code, winget_id, winget_sure) VALUES(?, '7-Zip 26.06 (x64 edition)', '26.06', ?, 'Test.Dup2680', 1)", (cid, msi))
+        assert deploy.duplicate_keys("Test.Dup2680") == sorted(["7-Zip", msi])
+        p = deploy.adhoc_winget("Test.Dup2680")
+        assert p["dedupe_keys"] == sorted(["7-Zip", msi]) and "dedupe_keys" not in deploy.adhoc_winget("Test.Dup2680", "uninstall")
+        body = deploy._winget_body(p)
+        assert "Doppelt installiert" in body and "msiexec.exe /x" in body and "/fomus" in body and "--force" in body
+        assert "install --id Test.Dup2680" in body and "$global:PKExit = $pkKeep" in body
+        assert "[Math]" not in body and "-ErrorAction Stop" not in body.split("Doppelt installiert")[1]
+        assert pslint.check(deploy.dedupe_ps(["7-Zip", msi], "upgrade --id X")) == []
+        # also through the deployment: the snapshot keeps the keys, the step body contains the cleanup
+        did = deploy.create(p, [cid], "t", start_now=False)
+        dids.append(did)
+        snap = json.loads(db.val("SELECT package_json FROM deployments WHERE id=?", (did,)))
+        st = [x for _k, x in steps.iter_steps(steps.normalize(snap))][0]
+        assert st.get("dedupe_keys") and "Doppelt installiert" in steps.body_for(st, snap)
+        pw = os.environ.get("PK_PWSH")
+        if pw and os.path.exists(pw):
+            import subprocess
+            chk = ("$e = $null; $null = [System.Management.Automation.Language.Parser]::ParseInput($env:PKS, [ref]$null, [ref]$e); "
+                   "if ($e) { $e | ForEach-Object { $_.Message } } else { 'PARSE-OK' }")
+            r = subprocess.run([pw, "-NoProfile", "-NonInteractive", "-Command", chk], capture_output=True, text=True, timeout=60,
+                               env={**os.environ, "PKS": body})
+            assert "PARSE-OK" in r.stdout, r.stdout + r.stderr
+            # the real cleanup block with a faked registry: newest stays, same version -> the MSI stays, exit code kept
+            def run_dedupe(entries):
+                mock = ("$global:Reg = @{}; " + "; ".join(
+                    f"$global:Reg['{k}'] = [pscustomobject]@{{DisplayName='{n}'; DisplayVersion='{v}'; UninstallString='{u}'; QuietUninstallString=''}}"
+                    for k, n, v, u in entries) + "; "
+                    "function Test-Path {{ param([string]$LiteralPath) $k = ($LiteralPath -split '\\\\')[-1]; "
+                    "return ($LiteralPath -notlike '*WOW6432Node*') -and $global:Reg.ContainsKey($k) }}; "
+                    "function Get-ItemProperty {{ param([string]$LiteralPath) return $global:Reg[($LiteralPath -split '\\\\')[-1]] }}; "
+                    "function Start-Process {{ param($FilePath, $ArgumentList, [switch]$Wait, [switch]$PassThru, $WindowStyle) "
+                    "Write-Output ('RUN ' + $ArgumentList); foreach ($k in @($global:Reg.Keys)) {{ if ($ArgumentList -like ('*/x ' + $k + '*') -or "
+                    "$ArgumentList -like ('*' + $global:Reg[$k].UninstallString + '*') -and $ArgumentList -notlike '/fomus*') {{ $global:Reg.Remove($k) }} }}; "
+                    "return [pscustomobject]@{{ExitCode=0}} }}; "
+                    "function Start-Sleep {{ }}; function PK-Run {{ Write-Output ('PKRUN ' + $args[1]) }}; "
+                    "$wg = 'winget'; $global:PKExit = -1978335189; ").replace("{{", "{").replace("}}", "}")
+                code = mock + deploy.dedupe_ps([e[0] for e in entries], "upgrade --id Test.Dup2680 --exact") + "; 'EXIT ' + $global:PKExit; 'LEFT ' + (@($global:Reg.Keys) -join ',')"
+                import tempfile
+                with tempfile.TemporaryDirectory() as td:
+                    f = os.path.join(td, "d.ps1")
+                    with open(f, "w", encoding="utf-8-sig") as fh:
+                        fh.write(code)
+                    r = subprocess.run([pw, "-NoProfile", "-NonInteractive", "-File", f], capture_output=True, text=True, timeout=60)
+                return r.stdout + r.stderr
+            out = run_dedupe([("7-Zip", "7-Zip 26.05 (x64)", "26.05", "C:\\Program Files\\7-Zip\\Uninstall.exe"),
+                              (msi, "7-Zip 26.06 (x64 edition)", "26.06.00.0", "MsiExec.exe /I" + msi)])
+            assert "LEFT " + msi in out and "EXIT -1978335189" in out and "MSI-Installation reparieren" in out, out
+            assert "> C:\\Program Files\\7-Zip\\Uninstall.exe /S" in out, out
+            out = run_dedupe([("7-Zip", "7-Zip 26.06 (x64)", "26.06", "C:\\Program Files\\7-Zip\\Uninstall.exe"),
+                              (msi, "7-Zip 26.06 (x64 edition)", "26.06", "MsiExec.exe /I" + msi)])
+            assert "LEFT " + msi in out, out
+            out = run_dedupe([("7-Zip", "7-Zip 26.07 (x64)", "26.07", "C:\\Program Files\\7-Zip\\Uninstall.exe"),
+                              (msi, "7-Zip 26.06 (x64 edition)", "26.06", "MsiExec.exe /I" + msi)])
+            assert "LEFT 7-Zip" in out and "> msiexec.exe /x " + msi + " /qn /norestart" in out and "PKRUN install --id Test.Dup2680 --exact --force" in out, out
+            # the version comparison really picks the newest (Constrained Language Mode)
+            cmp_ = ("$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'; $best = $null; $bestV = @(); "
+                    "foreach ($dv in @('26.05', '26.06', '9.20')) { $parts = @(); foreach ($x in ($dv -split '[^0-9]+')) { if ($x -ne '') { $parts += [int64]$x } }; "
+                    "$newer = $false; if ($null -eq $best) { $newer = $true } else { $n = $parts.Count; if ($bestV.Count -gt $n) { $n = $bestV.Count }; "
+                    "for ($i = 0; $i -lt $n; $i++) { $a = 0; $b = 0; if ($i -lt $parts.Count) { $a = $parts[$i] }; if ($i -lt $bestV.Count) { $b = $bestV[$i] }; "
+                    "if ($a -gt $b) { $newer = $true; break }; if ($a -lt $b) { break } } }; if ($newer) { $best = $dv; $bestV = $parts } }; $best")
+            r = subprocess.run([pw, "-NoProfile", "-NonInteractive", "-Command", cmp_], capture_output=True, text=True, timeout=60)
+            assert r.stdout.strip().splitlines()[-1] == "26.06", r.stdout + r.stderr
+    finally:
+        for d_ in dids:
+            db.ex("DELETE FROM deployment_targets WHERE deployment_id=?", (d_,))
+            db.ex("DELETE FROM deployments WHERE id=?", (d_,))
+        for x in made_c:
+            db.ex("DELETE FROM software WHERE computer_id=?", (x,))
+            db.ex("DELETE FROM computers WHERE id=?", (x,))
+
 
 
 def main():

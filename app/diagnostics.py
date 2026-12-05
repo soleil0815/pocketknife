@@ -916,6 +916,11 @@ def _inventory_info(since, an):
           # 2.67.3: cache packages that first remove an installation of the other installer type (EXE next to MSI)
           "cache_packages_other_type_step": v("""SELECT COUNT(*) FROM winget_cache w JOIN packages p ON p.id = w.package_id
                                                   WHERE p.steps LIKE '%"wc-other"%'"""),
+          # 2.68.0: programs (winget IDs) installed twice on at least one computer - a winget update removes the older one
+          "winget_ids_installed_twice": v("""SELECT COUNT(DISTINCT lower(winget_id)) FROM (SELECT computer_id, winget_id FROM software
+                                              WHERE COALESCE(winget_id, '') != '' AND COALESCE(winget_sure, 1) = 1
+                                                AND COALESCE(product_code, '') != '' AND COALESCE(hive, '') != 'MSIX'
+                                              GROUP BY computer_id, lower(winget_id) HAVING COUNT(DISTINCT product_code) > 1)"""),
           # 2.61.0: cache entries whose manifest has "Upgrade" switches (only used when updating, like winget)
           "cache_entries": v("SELECT COUNT(*) FROM winget_cache"),
           "cache_with_upgrade_switches": v("SELECT COUNT(*) FROM winget_cache WHERE COALESCE(upgrade_args, '') != ''"),
@@ -1058,7 +1063,7 @@ Dateien
   update_status.json   Update-Status: Microsoft-Abgleich, Stände je Status, Office-Installationen je Produkt/Kanal/Version
                        leistung.json enthält außerdem: Dauer jeder Seite seit dem Start, Größe der Scan-Ergebnisse je Bereich,
                        Datenbank je Tabelle, Fernsitzungen, Hintergrundaufgaben und tägliche Läufe (mit Fehlern)
-  inventar.json        Scan-Fehler je Bereich, winget-Zuordnung (mit winget-Cache-Einträgen und solchen mit Upgrade-Schaltern bzw. eigenen Schritten bzw. Entfernen einer anderen Installationsart, veralteten Programmen mit einem oder mehreren eigenen Paketen, winget-Zeitplänen mit/ohne eigene Pakete und zurückgesetzten Verläufen), Clients (PowerShell-Version, Sprachmodus, winget, Edition,
+  inventar.json        Scan-Fehler je Bereich, winget-Zuordnung (mit winget-Cache-Einträgen und solchen mit Upgrade-Schaltern bzw. eigenen Schritten bzw. Entfernen einer anderen Installationsart, Programmen, die auf einem Rechner doppelt installiert sind, veralteten Programmen mit einem oder mehreren eigenen Paketen, winget-Zeitplänen mit/ohne eigene Pakete und zurückgesetzten Verläufen), Clients (PowerShell-Version, Sprachmodus, winget, Edition,
                        ESU, Entra/MDM, Virtualisierung, Office Klick-und-Los, Secure Boot, SMB1 … – nur Anzahlen),
                        Gruppenrichtlinien-Verlauf und gpresult seit dem Start (Aufrufe, Fehler, Dauer, Auswertungsqualität),
                        Tools (je Typ, gpupdate-Zeilen ohne Antwort)
