@@ -2,6 +2,18 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.67.3",
+   "date": "2026-12-05",
+   "items": [
+    {
+     "kind": "fixed",
+     "audience": "admin",
+     "de": "Manche Programme gibt es als EXE und als MSI (z. B. 7-Zip). Installiert POCKET KNIFE ein Programm aus dem winget-Cache, entfernt es jetzt vorher eine Installation der anderen Art – so steht 7-Zip nicht mehr zweimal auf dem Rechner, sondern nur noch die POCKET-KNIFE-Version.",
+     "en": "Some programs exist as EXE and as MSI (e.g. 7-Zip). When POCKET KNIFE installs a program from the winget cache, it now first removes an installation of the other type – so 7-Zip is no longer on the computer twice, only the POCKET KNIFE version."
+    }
+   ]
+  },
+  {
    "version": "2.67.2",
    "date": "2026-12-05",
    "items": [

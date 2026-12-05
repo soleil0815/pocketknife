@@ -877,6 +877,86 @@ ADMIN_FIELDS = ("timeout_min", "reboot", "rescan", "conditions", "run_as", "resc
                 "in_use_procs", "in_use_ignore")
 
 
+# 2.67.3: silent switch of an uninstaller by installer family (the uninstaller belongs to the same technology)
+UNINSTALL_SWITCH = {"nullsoft": "/S", "inno": "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART", "burn": "/uninstall /quiet /norestart"}
+OTHER_TYPE_STEP = "wc-other"
+
+
+def _other_type_keys(wid, cache_is_msi):
+    """Uninstall keys (inventory) of installations of this program with the OTHER installer type: the cache installs
+    one type; an installation of the other type would stay next to it (e.g. "7-Zip 26.05 (x64)" from the EXE and
+    "7-Zip 26.06 (x64 edition)" from the MSI)."""
+    from . import uninstall
+    keys = set()
+    for r in db.q("SELECT DISTINCT product_code FROM software WHERE lower(winget_id)=lower(?) AND COALESCE(winget_sure, 1)=1 "
+                  "AND product_code IS NOT NULL AND product_code != '' AND COALESCE(hive, '') != 'MSIX'", (wid,)):
+        k = str(r["product_code"]).strip()
+        if bool(uninstall.GUID_RE.match(k)) != cache_is_msi and re.fullmatch(r"[^\\/\x00-\x1f]{1,200}", k):
+            keys.add(k)
+    return sorted(keys)
+
+
+def other_type_step(wid, man, p):
+    """2.67.3: generated step before the installation - removes an installation of the same program with the other
+    installer type (winget keeps the type on an update; the cache has one installer) so that only one stays. MSI:
+    msiexec /x; otherwise the vendor's silent uninstall, or the uninstaller with the switch of its technology. If
+    nothing is safe, it is left and said so. Afterwards an MSI that shares the folder is repaired. None = nothing to do."""
+    cache_is_msi = p.get("install_type") == "msi"
+    keys = _other_type_keys(wid, cache_is_msi)
+    if not keys:
+        return None
+    insts = [_merged(man, i) for i in (man.get("Installers") or []) if isinstance(i, dict)]
+    others = [i for i in insts if (effective_type(i) in ("msi", "wix")) != cache_is_msi]
+    other = sorted({effective_type(i) for i in others} - {""})
+    switch = next((UNINSTALL_SWITCH[t] for t in other if t in UNINSTALL_SWITCH), "")
+    if not switch and not cache_is_msi:
+        switch = ""  # the other type is MSI - msiexec /x needs no switch
+    if not switch:
+        # plain "exe": the uninstaller of such setups usually takes the same silent switch (e.g. 7-Zip: /S)
+        sil = next((str((i.get("InstallerSwitches") or {}).get("Silent") or "").strip() for i in others
+                    if (i.get("InstallerSwitches") or {}).get("Silent")), "")
+        switch = sil if re.fullmatch(r"[/\-][A-Za-z][A-Za-z /\-]{0,40}", sil or "") else ""
+    code = p.get("product_code") or "" if cache_is_msi else ""
+    script = f"""# POCKET KNIFE (winget cache): remove the same program installed with the other installer type, so only one stays
+$keys = @({', '.join(util.psq(k) for k in keys)})
+$switch = {util.psq(switch)}
+$repair = {util.psq(code)}
+$roots = @('HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall', 'HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall')
+$removed = 0
+foreach ($k in $keys) {{
+  foreach ($r in $roots) {{
+    $p = $r + '\\' + $k
+    if (-not (Test-Path -LiteralPath $p)) {{ continue }}
+    $v = Get-ItemProperty -LiteralPath $p
+    $cmd = ''
+    if ($k -match '^[{{][0-9A-Fa-f-]{{36}}[}}]$') {{ $cmd = 'msiexec.exe /x ' + $k + ' /qn /norestart' }}
+    elseif ($v.QuietUninstallString) {{ $cmd = [string]$v.QuietUninstallString }}
+    elseif ($v.UninstallString -and $switch) {{ $cmd = [string]$v.UninstallString + ' ' + $switch }}
+    if (-not $cmd) {{ Write-Output ('Bleibt installiert (kein stiller Deinstallationsbefehl): ' + $v.DisplayName); continue }}
+    Write-Output ('Andere Installationsart entfernen: ' + $v.DisplayName + ' ' + $v.DisplayVersion)
+    Write-Output ('> ' + $cmd)
+    $pr = Start-Process -FilePath 'cmd.exe' -ArgumentList ('/c "' + $cmd + '"') -Wait -PassThru -WindowStyle Hidden
+    Write-Output ('Exitcode: ' + $pr.ExitCode)
+    for ($i = 0; $i -lt 60 -and (Test-Path -LiteralPath $p); $i++) {{ Start-Sleep -Seconds 3 }}
+    if (Test-Path -LiteralPath $p) {{ Write-Output 'Eintrag ist noch da - die Installation läuft trotzdem weiter.' }} else {{ $removed++ }}
+  }}
+}}
+if ($removed -gt 0 -and $repair) {{
+  foreach ($r in $roots) {{
+    if (Test-Path -LiteralPath ($r + '\\' + $repair)) {{
+      # both installations may share one folder - put the files of the remaining MSI back
+      Write-Output ('MSI-Installation reparieren: ' + $repair)
+      $pr = Start-Process -FilePath 'msiexec.exe' -ArgumentList ('/fomus ' + $repair + ' /qn /norestart') -Wait -PassThru -WindowStyle Hidden
+      Write-Output ('Exitcode: ' + $pr.ExitCode)
+      break
+    }}
+  }}
+}}
+if ($removed -eq 0) {{ Write-Output 'Keine Installation einer anderen Art gefunden.' }}"""
+    return {"id": OTHER_TYPE_STEP, "type": "powershell", "title": "Andere Installationsart entfernen (winget-Cache)",
+            "script": script, "success_codes": "0", "ignore_errors": True, "on_error": "continue", "run_as": "inherit"}
+
+
 def _save_package(e, man, p, folder, file):
     from . import deploy, integrity, steps
     name = str(man.get("PackageName") or e["name"] or e["winget_id"])
@@ -894,6 +974,11 @@ def _save_package(e, man, p, folder, file):
         except ValueError:
             old_st = {}
         pre, post = list(old_st.get("pre") or []), list(old_st.get("post") or [])
+    # 2.67.3: the generated step "other installer type" is made new each time (own steps stay)
+    pre = [x for x in pre if not (isinstance(x, dict) and x.get("id") == OTHER_TYPE_STEP)]
+    ot = other_type_step(e["winget_id"], man, p)
+    if ot:
+        pre = [ot] + pre
     # 2.66.0: named like the program (the package list shows the badge "winget-Cache")
     data = {"name": name, "version": str(man.get("PackageVersion") or ""),
             "description": f"Automatisch aus dem winget-Katalog ({e['winget_id']}) – der Installationsschritt wird bei jeder "

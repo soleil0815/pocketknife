@@ -2,6 +2,12 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.67.3 (05.12.2026)
+- **winget cache - one installation, not two:** some programs exist as EXE and as MSI (7-Zip: "7-Zip 26.05 (x64)" from the EXE, "7-Zip 26.06 (x64 edition)" from the MSI). winget keeps the installed type on an update; the cache has one installer, so a computer with the other type ended up with both. The cache package now gets a generated step before the installation ("Andere Installationsart entfernen"): installations of the same program (inventory, reliable mapping) with the other installer type are removed silently - MSI with `msiexec /x`, otherwise the vendor's QuietUninstallString or the uninstaller with the switch of its technology (NSIS `/S`, Inno `/VERYSILENT …`, Burn `/uninstall /quiet`, or the silent switch from the manifest). Afterwards an MSI sharing the folder is repaired (`msiexec /fomus`). Without a safe command the old installation stays and the output says so; the step never stops the package. It is made new with every version and disappears when no computer has the other type; own steps stay and it does not count as an own step for schedules (2.63.0)
+- **Diagnostic package:** cache packages with this step
+- Help (de/en)
+- **Self-test:** keys of the other type (MSI/EXE, unsure rows left out), script (switch, repair, no exit/Stop/Add-Type, pslint clean, PowerShell parser), generated step renewed and removed, own steps kept, not an own step for schedules
+
 ## pocketknife-2.67.2 (05.12.2026)
 
 ### Monthly audit 2026-12 (fixed in this version)
