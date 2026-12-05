@@ -6963,5 +6963,6 @@
  "in den winget-Cache aufgenommen – der Installer wird geladen": "added to the winget cache – the installer is being downloaded",
  "unter „Ausnahmen …“ ändern": "change it under “Exclusions …”",
  "in den winget-Cache aufgenommen – der Installer wird geladen; danach steht das Paket unter Verteilung → Pakete bereit": "added to the winget cache – the installer is being downloaded; then the package is ready under Distribution → Packages",
- "winget-Cache: {0} {1} geladen ({2} MB, {3}) – Paket „{4}“ (winget-Cache) aktualisiert.": "winget cache: {0} {1} downloaded ({2} MB, {3}) – package “{4}” (winget cache) updated."
+ "winget-Cache: {0} {1} geladen ({2} MB, {3}) – Paket „{4}“ (winget-Cache) aktualisiert.": "winget cache: {0} {1} downloaded ({2} MB, {3}) – package “{4}” (winget cache) updated.",
+ "Je Zeitplan: Ziele nach Status, häufigste Meldungen, bei winget-Updates was ein Lauf jetzt aktualisieren würde, mit welchem Paket, und was mit welchem Grund ausgelassen wird.": null
 }

@@ -2,6 +2,11 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.67.1 (04.12.2026)
+- **Diagnostic package - new `zeitplaene.json`:** per schedule the targets by status and the most frequent messages; for winget update schedules what a run would update now (per winget ID, own package / cache package / standard) and what is left out for which reason (wait after a failure, failed attempts, running, version not approved, postponed, mapping not unique, no winget and not in the cache), with up to 150 examples (computer as placeholder when anonymized, winget ID). The reasons are not stored, so the file works them out like the preview. Failed deployments with step results were already in `fehlgeschlagen.json`
+- Help (de/en)
+- **Self-test:** file in the package, reasons and examples, anonymized computer
+
 ## pocketknife-2.67.0 (04.12.2026)
 - **Schedules - choosing packages like in "Software bereitstellen":** instead of a long "+ Paket hinzufügen …" dropdown the schedule dialog has the same picker as the deploy dialog - search field at the top, tick packages, chosen ones as numbered chips, order by dragging
 - **Search field for long package lists:** nested package step, kiosk ("Paket", "Deinstallieren") and Software → "Update-Paket" get a search field above the list (typing hides what does not match, Enter takes the first hit); the list itself stays
