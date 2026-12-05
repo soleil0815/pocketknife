@@ -81,7 +81,10 @@ def refresh(user=None, force=False):
             return f"App-Installer {tag} liegt schon im Repository."
         remote.repo_mkdir(folder())
         for a in assets:
-            tmp, size, got = wingetcache._download(a["url"], a["sha"], MAX_BYTES, verify=bool(a["sha"]))
+            if not a["sha"]:
+                # 2.67.2 (audit 2026-12): without the checksum from GitHub nothing is downloaded (before: unchecked)
+                raise BootError(f"GitHub nennt keine Prüfsumme für {a['name']} – nicht heruntergeladen. Später erneut versuchen.")
+            tmp, size, got = wingetcache._download(a["url"], a["sha"], MAX_BYTES, verify=True)
             try:
                 target = f"{folder()}\\{a['name']}"
                 part = target + ".pk-part"

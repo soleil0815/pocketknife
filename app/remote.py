@@ -397,7 +397,7 @@ def repo_root():
     from . import db
     root = (db.setting("repo_path") or "").strip()
     if not root:
-        raise RemoteError("Kein Software-Repository konfiguriert (Einstellungen → Repository).")
+        raise RemoteError("Kein Software-Repository konfiguriert (Einstellungen → Pakete & Repository).")
     return root
 
 

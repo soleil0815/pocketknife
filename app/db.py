@@ -577,6 +577,7 @@ MIGRATIONS = [
     ("packages", "integrity", "TEXT"),  # 2.26: result of the integrity check (JSON: state, issues, at)
     ("packages", "integrity_check", "INTEGER DEFAULT 0"),  # 2.64.0: break check only for packages switched on
     ("update_exclusions", "disabled", "INTEGER DEFAULT 0"),  # 2.65.0: exception switched off (kept, does not apply)
+    ("label_printers", "tenant_ids", "TEXT"),  # 2.67.2: network label printers - tenants whose OU admins may use them (JSON list; empty = main admins only)
     ("packages", "ident_at", "TEXT"),   # 2.27: fingerprint for the duplicate lock last computed
     ("tenants", "allow_scripts", "INTEGER DEFAULT 0"),  # 2.29.1
     ("tenants", "collection_ids", "TEXT"),

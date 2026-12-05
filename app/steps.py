@@ -1392,7 +1392,7 @@ $out = foreach ($r in $roots) { Get-ChildItem -Path $r | ForEach-Object {
             ra = p2.get("run_as") if p2.get("run_as_forced") else (explicit or p2.get("run_as") or "system")
             if p2.get("type") == "winget":
                 ra = "system" if ra in ("deploy", "service") else ra
-            if ra in ("deploy", "service") and not (st.get("command") or "").strip():
+            if ra in ("deploy", "service") and (not (st.get("command") or "").strip() or uninstall.client_values(st.get("command"))):
                 # The command comes from the client's registry (UninstallString) - whoever is administrator there (e.g. an
                 # OU admin) determines it. Never run it as the domain-wide service account, but as Local System.
                 ra = "system"
@@ -1497,11 +1497,12 @@ $n = 0
 $lines = @(& quser.exe 2>$null | Select-Object -Skip 1)
 foreach ($l in $lines) {
   $tok = @($l.Trim().TrimStart('>') -split '\s+')
-  $id = @($tok | Where-Object { $_ -match '^\d+$' })[0]
+  $id = @($tok | Select-Object -Skip 1 | Where-Object { $_ -match '^\d+$' })[0]
   if (-not $id) { continue }
   $disc = $l -match '\s(Disc|Getr|Getrennt)\s'
   if ($only -and -not $disc) { continue }
   & logoff.exe $id 2>&1 | Out-Null
+  if ($LASTEXITCODE -ne 0) { 'Nicht abgemeldet: ' + $tok[0] + ' (Sitzung ' + $id + ', Exitcode ' + $LASTEXITCODE + ')'; continue }
   'Abgemeldet: ' + $tok[0] + ' (Sitzung ' + $id + ')'
   $n++
 }

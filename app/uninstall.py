@@ -58,6 +58,15 @@ def _expand(cmd, sw):
                .replace("{InstallLocation}", (sw.get("install_location") or "").rstrip("\\")))
 
 
+PLACEHOLDERS = ("{UninstallString}", "{QuietUninstallString}", "{ProductCode}", "{InstallLocation}")
+
+
+def client_values(cmd):
+    """2.67.2: does an own command take values from the client's registry ({UninstallString} ...)? Then it must never
+    run as the deployment or service account (whoever is administrator on the client writes these values)."""
+    return any(ph in (cmd or "") for ph in PLACEHOLDERS)
+
+
 def _known(un):
     """Known uninstallers → (method, command, review?) or None."""
     low = un.lower()
@@ -176,12 +185,14 @@ exit $code
 
 def package_for(sw, command=None, run_as=None, cleanup=False):
     info = command_for(sw)
-    cmd = (command if command is not None else info["command"]).strip()
+    # 2.67.2 (audit 2026-12): placeholders in the step's own command ({InstallLocation}, {ProductCode} ...) are
+    # filled in - before, they reached the client literally and the step failed
+    cmd = (_expand(command, sw) if command is not None else info["command"]).strip()
     if not cmd and not cleanup:
         raise ValueError(f"Für „{sw['name']}“ ist kein Deinstallationsbefehl bekannt.")
     name = f"Deinstallation: {sw['name']}"
     run_as = run_as if run_as in ("system", "user", "deploy", "service") else info["run_as"]
-    if run_as in ("deploy", "service") and not command:
+    if run_as in ("deploy", "service") and (not command or client_values(command)):
         # Command from the client's registry (UninstallString) - never as the domain-wide service account
         run_as = "system"
     forced = False

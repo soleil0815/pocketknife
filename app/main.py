@@ -42,6 +42,11 @@ async def lifespan(_app):
         # Audit 2.29: the emergency access is not subject to AD lockout - a short password is easy to guess
         pklog.warn("system", "Das Kennwort des Notfallzugangs (PK_BREAKGLASS_PASSWORD) ist kürzer als 16 Zeichen – bitte ein "
                              "langes, zufälliges Kennwort setzen und die Benachrichtigung „Notfallzugang benutzt“ einschalten.")
+    try:
+        if auth.end_breakglass_sessions():
+            pklog.info("auth", "Sitzungen des Notfallzugangs beim Start beendet – bitte erneut anmelden.")
+    except Exception as e:  # noqa: BLE001
+        pklog.warn("auth", f"Sitzungen des Notfallzugangs nicht beendet: {e}")
     tools.init()
     try:  # 2.55.2: registry scanners in the Windows form (HKEY_LOCAL_MACHINE\...)
         scanners.migrate()
@@ -2711,9 +2716,14 @@ def api_recent_clear(user=U):
 
 
 def _label_printers_for(user):
-    """OU admins: network printers and printers on computers of their area (no foreign computer names)."""
+    """OU admins: printers on computers of their area (no foreign computer names) and - 2.67.2 (audit 2026-12) - only the
+    network printers assigned to one of their tenants (before: every network printer, across tenants)."""
     allowed = access.computer_ids(user)
-    return [p for p in labelprint.listing() if allowed is None or p["kind"] == "net" or p["computer_id"] in allowed]
+    if allowed is None:
+        return labelprint.listing()
+    mine = set(access.tenant_ids(user) or [])
+    return [p for p in labelprint.listing()
+            if (p["kind"] == "net" and mine & set(labelprint.tenants_of(p))) or (p["kind"] != "net" and p["computer_id"] in allowed)]
 
 
 def _label_size():
@@ -2799,7 +2809,9 @@ def api_labels_print(data: dict = Body(...), user=U):
 def api_label_printers(user=U):
     """2.62.0: label printers and sizes for the settings (main admins)."""
     w, h = _label_size()
-    return {"printers": [{**p, "problem": labelprint.check_size(p["lang"], w, h, p.get("printer_name") or "")} for p in labelprint.listing()],
+    return {"printers": [{**p, "tenant_ids": labelprint.tenants_of(p), "problem": labelprint.check_size(p["lang"], w, h, p.get("printer_name") or "")}
+                         for p in labelprint.listing()],
+            "tenants": [{"id": r["id"], "name": r["name"]} for r in db.q("SELECT id, name FROM tenants ORDER BY lower(name)")],
             "langs": labelprint.LANGS, "kinds": labelprint.KINDS, "dpis": labelprint.DPIS,
             "sizes": [{"key": k, "label": v[2]} for k, v in labels.SIZES.items()]}
 
@@ -2825,7 +2837,7 @@ def _label_printer_save(data, pid=None):
         v = labelprint.clean(data)
     except ValueError as e:
         _err(str(e))
-    cols = ("name", "lang", "kind", "computer_id", "printer_name", "host", "port", "dpi")
+    cols = ("name", "lang", "kind", "computer_id", "printer_name", "host", "port", "dpi", "tenant_ids")
     if pid:
         db.ex(f"UPDATE label_printers SET {', '.join(c + '=?' for c in cols)}, last_error=NULL WHERE id=?",
               tuple(v[c] for c in cols) + (pid,))

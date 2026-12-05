@@ -2,6 +2,30 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.67.2 (05.12.2026)
+
+### Monthly audit 2026-12 (fixed in this version)
+- **winget schedules - only real update packages are chosen automatically (2.63.0):** a package counts as "the" own update package of a program only if all its winget steps install/update exactly this program, without a fixed version, without nested packages and without conditions that leave computers out (operating system, architecture, collections, files, registry). Before, a bundle ("Grundausstattung" with Chrome, Firefox and 7-Zip) was deployed once per outdated program at the same time, a package fixed to an old version was deployed again on every trigger, and computers outside a condition never got the normal winget update. Other steps (uninstall first, copy settings) are still fine; any package can still be chosen explicitly under Software → "Update-Paket"
+- **Package list - a tenant's package no longer hides the central winget cache package (2.66.1):** only central packages made for this one program cover the cache package (before, the own package of one tenant made the central cache package disappear for main admins and all other tenants)
+- **Package list - a cache package chosen as update package of a program stays visible** (deleting it was refused, but it could not be found)
+- **winget cache - a new version keeps the admin's settings of the cache package:** notification (2.65.0 switch), update lock processes, timeout, reboot, rescan, account and conditions were put back to the defaults on every refresh
+- **Missing files - a repository outage no longer clears the mark:** while the file server cannot be reached, the yellow mark "Dateien im Repository fehlen" stays (before: "wieder vollständig" in the log, the package looked fine, and the alert came again when the server was back)
+- **Break check of a nested package also inside a schedule or another package:** schedules wrap their packages without a package ID, so a package with the break check on was only stopped when it was deployed by hand
+- **winget schedule with an own update package whose files are missing:** the warning is logged once (not on every heartbeat) and the run result says why nothing started
+- **Uninstall step - placeholders in the own command** (`{InstallLocation}`, `{ProductCode}`, `{UninstallString}`, `{QuietUninstallString}`) are filled in; such a command never runs as the deployment or service account (the values come from the client)
+- **"Abmelden" step:** a user name made only of digits (personnel number) was taken as the session ID; failed sign-outs are no longer counted as signed out
+- **Label printing (USB):** if the short-time printer share cannot be removed again, the log says so
+- **Label printing - network printers belong to tenants:** in the printer dialog (Settings → Inventar → Etiketten) tick the tenants whose OU admins may see and use a network label printer; none ticked = main admins only. Before, every OU admin saw and could print on every network printer, also those of other tenants. **After the update existing network printers are for main admins only until tenants are ticked.** USB printers still follow their computer. Diagnostic package: network printers with/without tenants (counts)
+- **Security - emergency access:** its sessions end at every start, so a new `PK_BREAKGLASS_PASSWORD` (which needs a restart) also ends old sessions
+- **Security - Windows sign-in at the kiosk:** without a known domain (`PK_DOMAIN`/`PK_KERBEROS_REALM`) a ticket is refused instead of being accepted from any domain
+- **Security - downloads:** the winget index is never taken over plain HTTP (also not after a redirect); the App Installer from GitHub is only downloaded with GitHub's checksum
+- **Software → "Updates" switch:** a second click while the first one was still being applied was lost - the program could stay "veraltet" and still be updated
+- **Diagnostic package:** label printer names and network printer hosts are anonymized; new counters: packages with missing files / break / deviation, cache entries without the catalog checksum, cache packages hidden in the package list
+- **Usability:** the X, "Abbrechen" and the help button of an editor ask before discarding changes (before only Esc); login fields named for screen readers and the error is announced; package lists with a search field keep their label; switches in lists name their row; empty Software and Deployments pages say what to do; larger switches and buttons on touch screens; correct settings paths in messages ("Pakete & Repository", "Netzwerk & Fernzugriff → Fernsitzungen", "Inventar → Benutzerdefinierte Felder"); English texts without German leftovers
+- **ZAP:** "Private IP Disclosure" is the documentation example 10.0.10.50 in the label printer dialog - noted in `.zap/rules.tsv`
+- Help (de/en) and README: missing files and the break check described as they work today
+- **Self-test:** new test "Audit 2026-12" for all of the above
+
 ## pocketknife-2.67.1 (04.12.2026)
 - **Diagnostic package - new `zeitplaene.json`:** per schedule the targets by status and the most frequent messages; for winget update schedules what a run would update now (per winget ID, own package / cache package / standard) and what is left out for which reason (wait after a failure, failed attempts, running, version not approved, postponed, mapping not unique, no winget and not in the cache), with up to 150 examples (computer as placeholder when anonymized, winget ID). The reasons are not stored, so the file works them out like the preview. Failed deployments with step results were already in `fehlgeschlagen.json`
 - Help (de/en)
@@ -37,7 +61,7 @@ New entries are in English. Entries up to and including 2.38.4-s1 (November 2026
 - **Self-test:** notification on/off and back to the settings, cache list state, updates switch with exact-name exception (no duplicates, reuse), wildcard exception stays, exception on/off, UI strings and switch style
 
 ## pocketknife-2.64.2 (03.12.2026)
-- **Fixed - with the break check off (2.64.0) a missing file was not noticed any more:** POCKET KNIFE again always checks, like PDQ, that every file and folder a package names (installation file, copied folder, source of a file copy) is still in the repository - in the 5-minute check, when saving and directly before every run. Missing → yellow mark "Dateien im Repository fehlen – Bereitstellungen starten nicht", the list shows what is missing, the run does not start, the log and the alert "Bruch im Repository" say so once. Size, date and content are not compared (that stays the optional break check per package). "Datei suchen …" finds moved files
+- **Fixed - with the break check off (2.64.0) a missing file was not noticed any more:** POCKET KNIFE again always checks that every file and folder a package names (installation file, copied folder, source of a file copy) is still in the repository - in the 5-minute check, when saving and directly before every run. Missing → yellow mark "Dateien im Repository fehlen – Bereitstellungen starten nicht", the list shows what is missing, the run does not start, the log and the alert "Bruch im Repository" say so once. Size, date and content are not compared (that stays the optional break check per package). "Datei suchen …" finds moved files
 - The one-time reset of old break results (2.64.0) runs only once now, so it does not hide missing files after a restart
 - Help (de/en)
 - **Self-test:** changed content without effect, missing file and missing folder marked and blocked, back in order, log, API and alert text

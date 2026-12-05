@@ -18,21 +18,34 @@ def _due(key, minutes):
 _bg_lock = threading.Lock()
 
 
-def _bg(key, fn):
+_again = set()  # 2.67.2: tasks requested again while running (see _bg, again=True)
+
+
+def _bg(key, fn, again=False):
+    """Start fn in the background unless key is already running. again=True: if it is running, run it once more
+    afterwards (2.67.2, audit 2026-12: two "Updates" switches clicked quickly - the second rematch was dropped and the
+    program stayed "veraltet", so a winget schedule could still update it)."""
     with _bg_lock:  # check and register atomically - otherwise the minute thread and a button press start the same task twice
         if key in _running:
+            if again:
+                _again.add(key)
             return
         _running.add(key)
 
     def run():
         from . import loadstats
-        try:
-            with loadstats.task(key.split("-")[0]):  # "start-17" → "start": count deployment starts together
-                fn()
-        except Exception as e:
-            pklog.error("system", f"Hintergrundaufgabe '{key}' fehlgeschlagen: {e}")
-        finally:
-            _running.discard(key)
+        while True:
+            try:
+                with loadstats.task(key.split("-")[0]):  # "start-17" → "start": count deployment starts together
+                    fn()
+            except Exception as e:
+                pklog.error("system", f"Hintergrundaufgabe '{key}' fehlgeschlagen: {e}")
+            with _bg_lock:
+                if key in _again:
+                    _again.discard(key)
+                    continue
+                _running.discard(key)
+                return
     threading.Thread(target=run, name=f"bg-{key}", daemon=True).start()
 
 
@@ -319,7 +332,7 @@ def run_now(key, user=None):
     elif key == "winget":
         _bg("winget", winget.refresh)
     elif key == "rematch":
-        _bg("rematch", winget.rematch_all)
+        _bg("rematch", winget.rematch_all, again=True)
     elif key == "backup":
         _bg("backup", lambda: backup.create(user=user))
     elif key == "dbmaint":

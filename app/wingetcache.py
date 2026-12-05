@@ -735,6 +735,12 @@ def _usage(pid):
             out.append("Software-Kiosk")
     except Exception:
         pass
+    # 2.67.2 (audit 2026-12): chosen as update package of a program (Software → Update-Paket) - before, such a cache
+    # package disappeared from the package list as soon as an own package for the program existed
+    try:
+        out += [f"Update-Paket für {r['winget_id']}" for r in db.q("SELECT winget_id FROM winget_update_packages WHERE package_id=?", (pid,))]
+    except Exception:
+        pass
     return out
 
 
@@ -866,6 +872,11 @@ def _same_steps(a, b):
     return strip(a) == strip(b)
 
 
+# Settings of a cache package that belong to the admin and survive a new version (see _save_package)
+ADMIN_FIELDS = ("timeout_min", "reboot", "rescan", "conditions", "run_as", "rescan_profile_id", "notify_user",
+                "in_use_procs", "in_use_ignore")
+
+
 def _save_package(e, man, p, folder, file):
     from . import deploy, integrity, steps
     name = str(man.get("PackageName") or e["name"] or e["winget_id"])
@@ -899,6 +910,11 @@ def _save_package(e, man, p, folder, file):
         return None  # package has just been deleted (package list) – do not recreate it, the entry is removed too
     if pid:
         old = db.q1("SELECT * FROM packages WHERE id=?", (pid,))
+        # 2.67.2 (audit 2026-12): what the admin set on the cache package stays - only name, version, description and
+        # the installation step come from the catalog. Before, every refresh put notification (2.65.0 switch), update
+        # lock processes, timeout, reboot, rescan, account and conditions back to the defaults.
+        for k in ADMIN_FIELDS:
+            v[k] = old.get(k)
         if all(str(old.get(k) if old.get(k) is not None else "") == str(v.get(k) if v.get(k) is not None else "")
                for k in deploy.PKG_FIELDS if k != "steps") and _same_steps(old.get("steps"), v.get("steps")):
             return pid  # nothing changed – no "package changed" in deployments every day
