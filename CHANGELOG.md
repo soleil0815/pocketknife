@@ -2,6 +2,10 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.68.1-s1 (06.12.2026)
+- **Security update (patch day)** (built automatically): base image, Debian and Python packages brought up to date, rebuilt without cache, self-test and vulnerability scan (Trivy) passed. The program itself is unchanged (program state 2.68.1)
+- Changed (2): `idna` 3.20 → 3.21, `opentelemetry-api` 1.45.2 → 1.46.1
+
 ## pocketknife-2.68.1 (06.12.2026)
 - **New package - steps start empty:** like preparation and completion, "Steps" has no preset "Install" step any more; the first step (install, command, PowerShell, …) is chosen with +. A package made from a program ("Paket aus winget anlegen …", uninstall package) still comes with its step
 - Help (de/en)

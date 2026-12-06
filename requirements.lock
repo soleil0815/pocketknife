@@ -1,4 +1,4 @@
-# Exact versions of all Python packages (incl. dependencies) – created with tools/pin-versions.sh on 2026-11-29
+# Exact versions of all Python packages (incl. dependencies) – created with tools/pin-versions.sh on 2026-12-06
 # Base: python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 annotated-doc==0.0.7
 annotated-types==0.8.0
@@ -12,10 +12,10 @@ decorator==5.3.2
 fastapi==0.155.0
 gssapi==1.12.0
 h11==0.16.0
-idna==3.20
+idna==3.21
 krb5==0.10.0
 ldap3==2.9.1
-opentelemetry-api==1.45.2
+opentelemetry-api==1.46.1
 pyasn1==0.6.5
 pycparser==3.12
 pydantic==2.14.4
