@@ -855,7 +855,7 @@ Jeder Schritt lässt sich oben im Feld **Bezeichnung** benennen (z. B. „Wazuh-
 
 ![Paket-Editor](img/de/package.jpg)
 
-**Neues Paket:** Pakete → **Neues Paket**. Links steht der Aufbau, rechts die Einstellungen des gewählten Eintrags. Schritte lassen sich per Ziehen, ↑/↓ oder Rechtsklick sortieren, duplizieren, deaktivieren und zwischen den Abschnitten verschieben.
+**Neues Paket:** Pakete → **Neues Paket**. Links steht der Aufbau, rechts die Einstellungen des gewählten Eintrags. Ab 2.68.1 ist **Schritte** bei einem neuen Paket leer – wie Vorbereitung und Abschluss; den ersten Schritt (Installieren, Befehl, PowerShell …) wählen Sie über **+**. Nur ein Paket, das aus einem Programm entsteht („Paket aus winget anlegen …“, Deinstallationspaket), bringt seinen Schritt gleich mit. Schritte lassen sich per Ziehen, ↑/↓ oder Rechtsklick sortieren, duplizieren, deaktivieren und zwischen den Abschnitten verschieben.
 
 **Schalter in den Übersichten (ab 2.65.0):** Ein Klick genügt, ohne das Paket zu öffnen – in der **Paketliste** und im **winget-Cache** die Spalte „Benachrichtigung“ (an/aus; entspricht der Wunsch-Einstellung den Einstellungen, steht das Paket wieder auf „wie in den Einstellungen“), unter **Software** die Spalten **Updates** (aus = Ausnahme der Aktualitätsprüfung für genau dieses Programm; wird es von einer Ausnahme mit Platzhalter erfasst, sagt der Schalter das und bleibt aus) und **winget-Cache** (Installer zwischenspeichern bzw. aus dem Cache entfernen, mit Rückfrage), und unter **Software → Ausnahmen …** die Spalte **Aktiv** (Ausnahme vorübergehend ausschalten, ohne sie zu löschen). Im Paket selbst geht alles weiterhin wie bisher.
 
@@ -985,7 +985,7 @@ msiexec.exe /i "C:\Windows\Temp\PocketKnife\<Lauf>\7z2408-x64.msi" /qn /norestar
 
 **7-Zip aus dem Repository (MSI)**
 
-1. Neues Paket → Installieren → Quelle „Datei aus dem Repository“ → Durchsuchen → `7zip\24.08\7z2408-x64.msi`.
+1. Neues Paket → bei Schritte **+** → Installieren → Quelle „Datei aus dem Repository“ → Durchsuchen → `7zip\24.08\7z2408-x64.msi`.
 2. Name, Version, Erkennung und Architektur (ohne x86) werden aus der MSI übernommen.
 3. Speichern → Bereitstellen.
 
