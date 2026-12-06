@@ -13712,6 +13712,20 @@ def _():
             db.ex("DELETE FROM software WHERE computer_id=?", (x,))
             db.ex("DELETE FROM computers WHERE id=?", (x,))
 
+@test("2.68.1 new package: steps start empty like preparation/completion - the first step is chosen with +; only winget/uninstall presets come with their step")
+def _():
+    js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "app.js"), encoding="utf-8").read()
+    i = js.index("async function packageDlg(")
+    blk = js[i:js.index("let selKey", i)]
+    assert "steps: { pre: [], main: preset.uninstall ? [newStep('uninstall'" in blk
+    assert ": preset.winget_id ? [newStep('install', { source: 'winget', winget_id: preset.winget_id })] : [], post: [] }" in blk
+    assert "newStep('install', preset.winget_id ?" not in blk  # the old preset "Install" step for every new package
+    assert "Noch keine Schritte – über + hinzufügen" in js  # the empty section shows how to add a step
+    # the server saves a package with an empty main section as long as another section has a step
+    from app import steps
+    pk = steps.clean_package({"name": "T2681", "steps": {"pre": [{"type": "command", "command": "echo 1", "conditions": {}}], "main": [], "post": []}})
+    assert pk["steps"]["main"] == [] and len(pk["steps"]["pre"]) == 1
+
 
 
 def main():

@@ -855,7 +855,7 @@ Each step can be named in the **Label** field at the top (e.g. "Install Wazuh ag
 
 ![Package editor](img/en/package.jpg)
 
-**New package:** Packages → **New package**. The structure is on the left, the settings of the selected entry on the right. You can reorder, duplicate, disable and move steps between sections by dragging, with ↑/↓ or by right-clicking.
+**New package:** Packages → **New package**. The structure is on the left, the settings of the selected entry on the right. From 2.68.1 **Steps** is empty in a new package – like preparation and completion; pick the first step (install, command, PowerShell …) with **+**. Only a package made from a program ("Create package from winget …", uninstall package) comes with its step. You can reorder, duplicate, disable and move steps between sections by dragging, with ↑/↓ or by right-clicking.
 
 **Switches in the overviews (from 2.65.0):** one click, without opening the package – in the **package list** and the **winget cache** the column "Notification" (on/off; if the wanted state is what the settings give anyway, the package goes back to "as in the settings"), under **Software** the columns **Updates** (off = exception of the up-to-date check for exactly this program; if an exception with wildcards covers it, the switch says so and stays off) and **winget cache** (cache the installer or remove it from the cache, with a question), and under **Software → Exceptions …** the column **Active** (switch an exception off for a while without deleting it). In the package itself everything works as before.
 
@@ -985,7 +985,7 @@ msiexec.exe /i "C:\Windows\Temp\PocketKnife\<run>\7z2408-x64.msi" /qn /norestart
 
 **7-Zip from the repository (MSI)**
 
-1. New package → Install → Source "File from repository" → Browse → `7zip\24.08\7z2408-x64.msi`.
+1. New package → **+** at Steps → Install → Source "File from repository" → Browse → `7zip\24.08\7z2408-x64.msi`.
 2. Name, version, detection and architecture (without x86) are taken from the MSI.
 3. Save → Deploy.
 

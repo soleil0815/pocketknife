@@ -2,6 +2,11 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.68.1 (06.12.2026)
+- **New package - steps start empty:** like preparation and completion, "Steps" has no preset "Install" step any more; the first step (install, command, PowerShell, …) is chosen with +. A package made from a program ("Paket aus winget anlegen …", uninstall package) still comes with its step
+- Help (de/en)
+- **Self-test:** the package editor creates no preset step for a new package, only for winget/uninstall presets
+
 ## pocketknife-2.68.0 (06.12.2026)
 - **Normal winget updates clean up programs installed twice:** if the inventory (reliable mapping) shows a program twice on a computer - e.g. 7-Zip as EXE and as MSI - every `winget upgrade`/`winget install` deployment of this winget ID (Update, "Update outdated", schedules, deploy) gets a cleanup after every run (also after "no applicable update", which is what winget reports when the newer installation is already there): the installation with the newest version stays (same version: the MSI), the others are removed silently (MSI `msiexec /x`, otherwise QuietUninstallString or the uninstaller of its technology); afterwards a kept MSI is repaired (`msiexec /fomus`), otherwise the winget installation runs again with `--force`, in case both shared a folder. Without a safe silent command the older one stays and the output says so; the result of the update is kept. No winget cache needed, programs never installed twice run unchanged
 - **Diagnostic package:** number of programs installed twice on at least one computer

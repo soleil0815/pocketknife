@@ -2,6 +2,18 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.68.1",
+   "date": "2026-12-06",
+   "items": [
+    {
+     "kind": "improved",
+     "audience": "admin",
+     "de": "Neues Paket: Schritte sind leer wie Vorbereitung und Abschluss – den ersten Schritt wählen Sie über +, statt einen voreingestellten „Installieren“-Schritt zu löschen.",
+     "en": "New package: steps are empty like preparation and completion – pick the first step with + instead of deleting a preset \"Install\" step."
+    }
+   ]
+  },
+  {
    "version": "2.68.0",
    "date": "2026-12-06",
    "items": [

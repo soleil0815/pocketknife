@@ -4648,8 +4648,10 @@ async function packageDlg(pidOrPkg, preset = {}) {
     sleep: { seconds: 30 }, message: { text: '', timeout_sec: 0 }, logoff: { only_disconnected: false } })[type], ...extra });
   p = p ? JSON.parse(JSON.stringify(p)) : { name: '', version: '', description: '', run_as: 'default', timeout_min: 60, reboot: 'never', rescan: 1, tenant_id: preset.tenant_id || null,
     conditions: JSON.parse(JSON.stringify(meta.default_conditions)),
-    steps: { pre: [], main: [preset.uninstall ? newStep('uninstall', { match_name: preset.uninstall.pattern, match_version: preset.uninstall.version || '' })
-      : newStep('install', preset.winget_id ? { source: 'winget', winget_id: preset.winget_id } : {})], post: [] } };
+    // 2.68.1: a new package starts with empty steps (like preparation/completion) - the admin picks the first step via +;
+    // only a package made from a program (uninstall / winget) comes with its step
+    steps: { pre: [], main: preset.uninstall ? [newStep('uninstall', { match_name: preset.uninstall.pattern, match_version: preset.uninstall.version || '' })]
+      : preset.winget_id ? [newStep('install', { source: 'winget', winget_id: preset.winget_id })] : [], post: [] } };
   if (preset.uninstall && isNew) { p.name = `Deinstallation: ${preset.uninstall.name}`; p.description = `Entfernt „${preset.uninstall.name}“ von den Zielcomputern.`; }
   if (preset.winget_id && isNew) p.name = preset.name || preset.winget_id;
   let selKey = 'props'; // always start with name/properties – the steps are on the left and one click away
