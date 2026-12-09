@@ -2,7 +2,7 @@ Deutsche Fassung: [README.de.md](README.de.md)
 
 # POCKET KNIFE
 
-Current version: **pocketknife-2.68.3** – see `CHANGELOG.md`.
+Current version: **pocketknife-2.68.4** – see `CHANGELOG.md`.
 
 Website: [helfi.space](https://helfi.space)
 
