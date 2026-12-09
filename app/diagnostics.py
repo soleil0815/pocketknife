@@ -900,6 +900,8 @@ def _inventory_info(since, an):
     st = winget.status()
     wg = {"index_entries": st.get("count"), "index_updated": st.get("updated"), "index_error": st.get("error"),
           "software_rows": v("SELECT COUNT(*) FROM software"), "assigned": v("SELECT COUNT(*) FROM software WHERE winget_id IS NOT NULL"),
+          # 2.68.3: programs whose winget mapping the publisher decided (same name from several publishers)
+          "winget_ids_decided_by_publisher": len(__import__("app.winget", fromlist=["PUB_DECIDED"]).PUB_DECIDED),
           "assigned_sure": v("SELECT COUNT(*) FROM software WHERE winget_id IS NOT NULL AND winget_sure=1"),
           "outdated": v("SELECT COUNT(*) FROM software WHERE outdated=1"),
           "msix": v("SELECT COUNT(*) FROM software WHERE hive='MSIX'"),
@@ -1067,7 +1069,7 @@ Dateien
   update_status.json   Update-Status: Microsoft-Abgleich, Stände je Status, Office-Installationen je Produkt/Kanal/Version
                        leistung.json enthält außerdem: Dauer jeder Seite seit dem Start, Größe der Scan-Ergebnisse je Bereich,
                        Datenbank je Tabelle, Fernsitzungen, Hintergrundaufgaben und tägliche Läufe (mit Fehlern)
-  inventar.json        Scan-Fehler je Bereich, winget-Zuordnung (mit winget-Cache-Einträgen und solchen mit Upgrade-Schaltern bzw. eigenen Schritten bzw. Entfernen einer anderen Installationsart, Programmen, die auf einem Rechner doppelt installiert sind, vom Installer zurückgelassenen und beendeten Programmen, veralteten Programmen mit einem oder mehreren eigenen Paketen, winget-Zeitplänen mit/ohne eigene Pakete und zurückgesetzten Verläufen), Clients (PowerShell-Version, Sprachmodus, winget, Edition,
+  inventar.json        Scan-Fehler je Bereich, winget-Zuordnung (mit winget-Cache-Einträgen und solchen mit Upgrade-Schaltern bzw. eigenen Schritten bzw. Entfernen einer anderen Installationsart, Programmen, die auf einem Rechner doppelt installiert sind, vom Installer zurückgelassenen und beendeten Programmen, über den Hersteller zugeordneten Programmen, veralteten Programmen mit einem oder mehreren eigenen Paketen, winget-Zeitplänen mit/ohne eigene Pakete und zurückgesetzten Verläufen), Clients (PowerShell-Version, Sprachmodus, winget, Edition,
                        ESU, Entra/MDM, Virtualisierung, Office Klick-und-Los, Secure Boot, SMB1 … – nur Anzahlen),
                        Gruppenrichtlinien-Verlauf und gpresult seit dem Start (Aufrufe, Fehler, Dauer, Auswertungsqualität),
                        Tools (je Typ, gpupdate-Zeilen ohne Antwort)

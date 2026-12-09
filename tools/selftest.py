@@ -13790,6 +13790,50 @@ def _():
         code, log = run("PK-Run '/bin/sh' '-c \"exit 4\"'\n")
         assert code == "4" and "beendet" not in log, log
 
+@test("2.68.3 same program name from different publishers (Git: Git.Git / Microsoft.Git) - the installed publisher decides when it clearly fits exactly one; a short publisher part alone or two fitting publishers stay unsure")
+def _():
+    import sqlite3 as _sq
+    from app import winget
+    ip = winget.index_path()
+    old_idx = open(ip, "rb").read() if os.path.exists(ip) else None
+    try:
+        os.makedirs(os.path.dirname(ip), exist_ok=True)
+        if os.path.exists(ip):
+            os.remove(ip)
+        con = _sq.connect(ip)
+        con.execute("CREATE TABLE packages(rowid INTEGER PRIMARY KEY, id TEXT, name TEXT, moniker TEXT, latest_version TEXT, arp_min_version TEXT, arp_max_version TEXT, hash BLOB)")
+        con.execute("CREATE TABLE norm_names2(norm_name TEXT, package INT64)")
+        con.execute("CREATE TABLE norm_publishers2(norm_publisher TEXT, package INT64)")
+        con.execute("CREATE TABLE productcodes2(productcode TEXT, package INT64)")
+        for rid, pid, name, pub in ((1, "Git.Git", "Git", "The Git Development Community"), (2, "Microsoft.Git", "Git", "The Git Client Team at Microsoft"),
+                                    (3, "Example.Git", "Git", "Git"),
+                                    (4, "Fabrikam.Viewer", "Viewer", ""), (5, "Northwind.Viewer", "Viewer", ""),
+                                    (6, "Contoso.Tool", "Tool", "Contoso"), (7, "Contoso.ToolPro", "Tool", "Contoso Ltd")):
+            con.execute("INSERT INTO packages(rowid, id, name, latest_version) VALUES(?, ?, ?, '9.0')", (rid, pid, name))
+            if pub:
+                con.execute("INSERT INTO norm_publishers2 VALUES(?, ?)", (pub, rid))
+        con.commit(); con.close()
+        assert winget.load()
+        # Example.Git ("git" is only a part of the installed publisher) used to tie with Git.Git -> unsure
+        m = winget.match("Git", "The Git Development Community", "Git_is1")
+        assert m[0] == "Git.Git" and m[3] is True, m
+        m = winget.match("Git", "The Git Client Team at Microsoft", "Git_is1")
+        assert m[0] == "Microsoft.Git" and m[3] is True, m
+        assert winget.match("Git", "", "Git_is1")[3] is False, "no publisher: stays unsure"
+        assert winget.match("Git", "Someone Else", "Git_is1")[3] is False, "publisher fits none: stays unsure"
+        assert winget.match("Tool", "Contoso", "Tool")[3] is False, "two fitting publishers: stays unsure"
+        # no publisher in the index: the publisher part of the winget ID counts
+        assert winget.match("Viewer", "Northwind Traders", "Viewer")[:4:3] == ("Northwind.Viewer", True)
+        assert winget.match("Viewer", "", "Viewer")[3] is False
+        assert winget._pub_hit({"pub": "", "id": "Ab.X"}, "abc") is False  # ID part too short
+    finally:
+        if os.path.exists(ip):
+            os.remove(ip)
+        if old_idx is not None:
+            with open(ip, "wb") as fh:
+                fh.write(old_idx)
+        winget.load()
+
 
 
 def main():

@@ -2,6 +2,12 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.68.3 (09.12.2026)
+- **winget mapping - the publisher decides between packages of the same name:** "Git" (publisher The Git Development Community) was "winget-Zuordnung nicht eindeutig" and left out of updates, because several winget packages are called Git (Git.Git, Microsoft.Git and others) and a publisher that only contains a short part of another ("git") scored the same. If the installed publisher clearly fits exactly one of the close candidates - the same or nearly the same publisher in the index, not just a part of it; without a publisher in the index the publisher part of the winget ID - this mapping is now reliable. No publisher, none or two fitting publishers: stays unsure as before. Takes effect at the next matching (server start, index update, scan)
+- **Diagnostic package:** number of programs whose mapping the publisher decided
+- Help (de/en)
+- **Self-test:** Git.Git / Microsoft.Git / a package with the publisher "Git" (failed before), no / unknown / two fitting publishers stay unsure, publisher part of the ID without index publisher
+
 ## pocketknife-2.68.2 (09.12.2026)
 - **winget and winget cache - a program the installer opens at the end no longer keeps the deployment running:** some installers start the program after the update (e.g. Filee). Start-Process -Wait waited for everything the installer started, so the invisible program (session 0, as SYSTEM) kept the deployment "Running" until the time limit and blocked the next steps. Like winget, POCKET KNIFE now waits for winget or the cache installer only. Processes it started (tracked by parent process while it runs) that are still running 30 seconds later are ended and named in the output; services and programs in user sessions are not affected. Exit codes stay as before. Other steps (own installers, commands, scripts) still wait for everything they start. Existing cache packages get it on the next start
 - **Diagnostic package:** cache packages that wait for the installer only, targets where a left-behind program was ended

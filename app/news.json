@@ -2,6 +2,18 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.68.3",
+   "date": "2026-12-09",
+   "items": [
+    {
+     "kind": "fixed",
+     "audience": "admin",
+     "de": "winget-Zuordnung: Heißen mehrere Pakete gleich (z. B. Git), entscheidet jetzt der installierte Hersteller – „winget-Zuordnung nicht eindeutig“ entfällt, wenn er eindeutig passt.",
+     "en": "winget mapping: if several packages have the same name (e.g. Git), the installed publisher now decides – “winget-Zuordnung nicht eindeutig” no longer appears when it clearly fits."
+    }
+   ]
+  },
+  {
    "version": "2.68.2",
    "date": "2026-12-09",
    "items": [
