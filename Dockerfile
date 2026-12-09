@@ -8,7 +8,7 @@
 #   build-requirements.txt  build tools (Cython, setuptools) with exact version
 # Without requirements.lock the build uses requirements.txt (minimum versions) and prints a warning.
 ARG PYTHON_IMAGE=python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
-ARG DEBIAN_SNAPSHOT=20261208T144227Z
+ARG DEBIAN_SNAPSHOT=20261209T231422Z
 
 # --- Build: build Python packages as wheels (gssapi/krb5 need a compiler and Kerberos headers) ---
 FROM ${PYTHON_IMAGE} AS build

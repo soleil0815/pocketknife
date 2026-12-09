@@ -1,4 +1,4 @@
-# Exact versions of all Python packages (incl. dependencies) – created with tools/pin-versions.sh on 2026-12-08
+# Exact versions of all Python packages (incl. dependencies) – created with tools/pin-versions.sh on 2026-12-09
 # Base: python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 annotated-doc==0.0.7
 annotated-types==0.8.0

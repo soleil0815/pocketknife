@@ -2,6 +2,10 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.68.4-s1 (09.12.2026)
+- **Security update (patch day)** (built automatically): base image, Debian and Python packages brought up to date, rebuilt without cache, self-test and vulnerability scan (Trivy) passed. The program itself is unchanged (program state 2.68.4)
+- Changed (1): `libc6-dev` 2.41-12+deb13u5 → 2.41-12+deb13u6
+
 ## pocketknife-2.68.4 (09.12.2026)
 - **winget mapping - new rules apply right after an update:** 2.68.3 decided Git by its publisher, but the stored assignments were only checked again at the next index update or scan, so "winget-Zuordnung nicht eindeutig" stayed. After every update (new version) the server now matches the inventory once more in the background; the start is not delayed
 - **Diagnostic package:** version of the last matching after an update
