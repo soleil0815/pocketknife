@@ -1523,12 +1523,17 @@ function PK-Run([string]$File, [string]$Arguments) {
   Write-Output ('> ' + $File + ' ' + $Arguments)
   $p = $null
   $pkT0 = Get-Date
+  # 2.68.2: winget and winget-cache installers - wait only for the started program itself, like winget does
+  # (Start-Process -Wait also waits for everything it starts, e.g. the program an installer opens at the end)
+  $pkMain = ($global:PKMainOnly -eq $true)
+  if ($pkMain) { $sp.Remove('Wait') }
   try { $p = Start-Process @sp -ErrorAction Stop }
   catch {
     # 2.32.2: program does not start at all (e.g. blocked by AppLocker/software restriction) - state the reason instead of an empty exit code
     Write-Output ('Konnte nicht gestartet werden: ' + $_.Exception.Message)
     $global:PKExit = 1; Write-Output 'Exitcode: 1'; return
   }
+  if ($pkMain) { PK-WaitMain $p $pkT0 }
   foreach ($f in @($so, $se)) {
     if (Test-Path $f) {
       # 2.32.7: read as UTF-8 first; if it contains the replacement character (output in the console code page, e.g. cmd.exe without
@@ -1552,6 +1557,45 @@ function PK-Run([string]$File, [string]$Arguments) {
 # never runs twice. Parameters are passed on, $PSScriptRoot/$PSCommandPath still point to the original file.
 # 2.39.3: PowerShell reports errors (error records on stderr) but the script ends with exit code 0 (e.g. Get-WindowsUpdate:
 # "Zugriff verweigert" without $ErrorActionPreference = 'Stop') -> marker line, POCKET KNIFE decides (steps.PS_ERR_RX)
+# 2.68.2: wait for the started program only; afterwards end what it left running invisibly as SYSTEM (e.g. an installer
+# that opens the program at the end - in session 0 nobody sees it and it locks the files for the next update).
+# Only processes started by this program (tracked by parent process while it runs); they get 30 seconds to end by themselves.
+function PK-WaitMain($Proc, $Since) {
+  $pkH = $Proc.Handle  # keeps the exit code readable after the program ended
+  $t0 = $Since.AddSeconds(-2)
+  $tree = @{}; $tree['' + $Proc.Id] = 1
+  $seen = @{}
+  $all = @()
+  $ended = $false
+  while (-not $ended) {
+    $ended = $Proc.HasExited
+    $all = @(Get-CimInstance -ClassName Win32_Process -Property ProcessId, ParentProcessId, Name, CreationDate -ErrorAction SilentlyContinue)
+    $add = 1
+    while ($add -gt 0) {
+      $add = 0
+      foreach ($x in $all) {
+        $k = '' + $x.ProcessId
+        if (-not $tree.ContainsKey($k) -and $tree.ContainsKey('' + $x.ParentProcessId) -and $x.CreationDate -ge $t0) { $tree[$k] = 1; $seen[$k] = $x; $add++ }
+      }
+    }
+    if (-not $ended) { Start-Sleep -Seconds 2 }
+  }
+  for ($i = 0; $i -le 15; $i++) {
+    $left = @()
+    foreach ($k in @($seen.Keys)) {
+      $x = $seen[$k]
+      foreach ($y in $all) { if ($y.ProcessId -eq $x.ProcessId -and $y.CreationDate -eq $x.CreationDate) { $left += $x } }
+    }
+    if ($left.Count -eq 0) { return }
+    if ($i -eq 15) { break }
+    Start-Sleep -Seconds 2
+    $all = @(Get-CimInstance -ClassName Win32_Process -Property ProcessId, ParentProcessId, Name, CreationDate -ErrorAction SilentlyContinue)
+  }
+  foreach ($x in $left) {
+    Write-Output ('Vom Installer gestartet und noch offen (unsichtbar als SYSTEM) - beendet: ' + $x.Name)
+    Stop-Process -Id $x.ProcessId -Force -ErrorAction SilentlyContinue
+  }
+}
 function PK-RunPs1([string]$Path, [string]$Arguments) {
   PK-RunPs1Core $Path $Arguments
   if ($global:PKExit -eq 0 -and $global:PKErrTxt -match 'FullyQualifiedErrorId') {

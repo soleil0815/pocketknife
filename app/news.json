@@ -2,6 +2,18 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.68.2",
+   "date": "2026-12-09",
+   "items": [
+    {
+     "kind": "fixed",
+     "audience": "admin",
+     "de": "winget-Updates bleiben nicht mehr auf „Läuft“ hängen, wenn der Installer das Programm am Ende selbst öffnet (z. B. Filee): POCKET KNIFE wartet wie winget nur auf den Installer und beendet das unsichtbar zurückgelassene Programm.",
+     "en": "winget updates no longer stay \"Running\" when the installer opens the program at the end (e.g. Filee): like winget, POCKET KNIFE waits for the installer only and ends the program left behind invisibly."
+    }
+   ]
+  },
+  {
    "version": "2.68.1-s2",
    "date": "2026-12-08",
    "items": [

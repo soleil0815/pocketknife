@@ -13726,6 +13726,70 @@ def _():
     pk = steps.clean_package({"name": "T2681", "steps": {"pre": [{"type": "command", "command": "echo 1", "conditions": {}}], "main": [], "post": []}})
     assert pk["steps"]["main"] == [] and len(pk["steps"]["pre"]) == 1
 
+@test("2.68.2 winget and winget-cache installs wait for the installer only (like winget) - a program the installer opens at the end no longer keeps the deployment running; left behind invisibly it is ended")
+def _():
+    import inspect
+    import re
+    from app import deploy, pslint, remote, steps, wingetcache
+    w = remote.WRAPPER
+    fn = w[w.index("function PK-WaitMain"):w.index("function PK-RunPs1")]
+    assert pslint.check(fn) == [] and "-ErrorAction Stop" not in fn and "[Math]" not in fn and not re.search(r"(?m)^[^#]*\bexit\b", fn)
+    assert "if ($pkMain) { $sp.Remove('Wait') }" in w and "if ($pkMain) { PK-WaitMain $p $pkT0 }" in w
+    # who waits for the installer only: winget (all actions) and winget-cache installers; other installers unchanged
+    assert "$global:PKMainOnly = $true" in deploy._winget_body(deploy.adhoc_winget("Test.Wait2682", "upgrade"))
+    cust = {"install_type": "exe", "install_file": "setup.exe", "arguments": "/S", "detect_name": "", "version": ""}
+    assert "PKMainOnly" not in deploy._custom_body(cust) and "$global:PKMainOnly = $true" in deploy._custom_body({**cust, "wait_main": True})
+    st = steps.clean_step({"type": "install", "source": "file", "install_file": "setup.exe", "install_type": "exe", "wait_main": True, "conditions": {}})
+    assert st.get("wait_main") is True and "wait_main" not in steps.clean_step({**st, "wait_main": False})
+    assert "PKMainOnly" in steps.body_for(st, {}) and "PKMainOnly" not in steps.body_for({**st, "wait_main": False}, {})
+    assert '"wait_main": True' in inspect.getsource(wingetcache._save_package)
+    # existing cache packages get it once (own steps untouched)
+    pid = db.ex("INSERT INTO packages(name, steps, created_at) VALUES('T2682', ?, ?)",
+                (json.dumps({"pre": [{"type": "command", "command": "x"}], "main": [{"type": "install", "source": "file", "install_file": "a.exe"}], "post": []}), util.now()))
+    pid2 = db.ex("INSERT INTO packages(name, steps, created_at) VALUES('T2682b', ?, ?)",
+                 (json.dumps({"pre": [], "main": [{"type": "install", "source": "file", "install_file": "a.exe"}], "post": []}), util.now()))
+    db.ex("INSERT INTO winget_cache(winget_id, package_id) VALUES('Test.Wait2682', ?)", (pid,))
+    try:
+        db.migrate_cache_wait_main()
+        db.migrate_cache_wait_main()
+        a = json.loads(db.val("SELECT steps FROM packages WHERE id=?", (pid,)))
+        assert a["main"][0]["wait_main"] is True and "wait_main" not in a["pre"][0]
+        assert "wait_main" not in json.loads(db.val("SELECT steps FROM packages WHERE id=?", (pid2,)))["main"][0]  # own package
+    finally:
+        db.ex("DELETE FROM winget_cache WHERE winget_id='Test.Wait2682'")
+        db.ex("DELETE FROM packages WHERE id IN (?, ?)", (pid, pid2))
+    pw = os.environ.get("PK_PWSH")
+    if not (pw and os.path.exists(pw)):
+        return
+    import subprocess
+    import tempfile
+    # the real PK-Run under Constrained Language: the started program ends with exit code 3, what it started keeps
+    # running -> PK-Run returns, keeps the exit code and ends the leftover (Win32_Process faked from Get-Process)
+    mock = ("function Get-CimInstance { Get-Process | ForEach-Object { New-Object PSObject -Property @{ ProcessId = $_.Id; "
+            "ParentProcessId = $_.Parent.Id; Name = ($_.ProcessName + '.exe'); CreationDate = $_.StartTime } } }\n"
+            "function Start-Sleep { Microsoft.PowerShell.Utility\\Start-Sleep -Milliseconds 300 }\n")
+    with tempfile.TemporaryDirectory() as d:
+        def run(body):
+            for f in os.listdir(d):
+                if os.path.isfile(os.path.join(d, f)):
+                    os.remove(os.path.join(d, f))
+            with open(os.path.join(d, "pk_run.ps1"), "w", encoding="utf-8-sig") as fh:
+                fh.write(w.replace("__DIR__", d).replace("__BODY__", mock + body))
+            subprocess.run([pw, "-NoProfile", "-NonInteractive", "-Command",
+                            "$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'; & ./pk_run.ps1"],
+                           cwd=d, env={**os.environ, "TERM": "dumb"}, capture_output=True, text=True, timeout=180)
+            rd = lambda n: open(os.path.join(d, n), encoding="utf-8-sig").read() if os.path.exists(os.path.join(d, n)) else ""  # noqa: E731
+            return rd("pk_exit.txt").strip(), rd("pk_output.log")
+        code, log = run("$global:PKMainOnly = $true\nPK-Run '/bin/sh' '-c \"sleep 31.7 & sleep 2; exit 3\"'\n")
+        alive = subprocess.run(["pgrep", "-f", "sleep 31.7"], capture_output=True, text=True).stdout.strip()
+        assert code == "3" and "Exitcode: 3" in log and "beendet: sleep.exe" in log and not alive, (code, log, alive)
+        # something that ends by itself shortly afterwards is not ended
+        code, log = run("$global:PKMainOnly = $true\nPK-Run '/bin/sh' '-c \"sleep 1.3 & sleep 1; exit 0\"'\n")
+        assert code == "0" and "beendet" not in log, log
+        # other steps: unchanged (no tracking, nothing ended)
+        code, log = run("PK-Run '/bin/sh' '-c \"exit 4\"'\n")
+        assert code == "4" and "beendet" not in log, log
+
 
 
 def main():
