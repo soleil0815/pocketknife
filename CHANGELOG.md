@@ -2,6 +2,12 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.68.2 (09.12.2026)
+- **winget and winget cache - a program the installer opens at the end no longer keeps the deployment running:** some installers start the program after the update (e.g. Filee). Start-Process -Wait waited for everything the installer started, so the invisible program (session 0, as SYSTEM) kept the deployment "Running" until the time limit and blocked the next steps. Like winget, POCKET KNIFE now waits for winget or the cache installer only. Processes it started (tracked by parent process while it runs) that are still running 30 seconds later are ended and named in the output; services and programs in user sessions are not affected. Exit codes stay as before. Other steps (own installers, commands, scripts) still wait for everything they start. Existing cache packages get it on the next start
+- **Diagnostic package:** cache packages that wait for the installer only, targets where a left-behind program was ended
+- Help (de/en)
+- **Self-test:** who waits for the installer only (winget, cache, migration of existing cache packages; own packages unchanged), the real PK-Run under Constrained Language (exit code kept, leftover ended, a process ending by itself is left alone, other steps unchanged), pslint clean
+
 ## pocketknife-2.68.1-s2 (08.12.2026)
 - **Security update (patch day)** (built automatically): base image, Debian and Python packages brought up to date, rebuilt without cache, self-test and vulnerability scan (Trivy) passed. The program itself is unchanged (program state 2.68.1)
 

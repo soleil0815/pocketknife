@@ -380,6 +380,8 @@ def clean_step(s, label="Schritt"):
                       "detect_name": (s.get("detect_name") or "").strip()[:200],
                       "detect_version": (s.get("detect_version") or "").strip()[:50],
                       "product_code": (s.get("product_code") or "").strip()[:60]})
+            if s.get("wait_main"):
+                o["wait_main"] = True  # 2.68.2: winget cache - wait for the installer only, like winget
         o["success_codes"] = _codes(s.get("success_codes"), "0,3010,1641")
     elif typ == "uninstall":
         name = (s.get("match_name") or "").strip()
@@ -910,7 +912,8 @@ def body_for(st, pkg):
         return deploy._winget_body({**st, "type": "winget"})
     if t == "install":
         legacy = {"install_type": st["install_type"], "install_file": st["install_file"], "arguments": st.get("arguments"),
-                  "detect_name": st.get("detect_name"), "version": st.get("detect_version") or pkg.get("version") or ""}
+                  "detect_name": st.get("detect_name"), "version": st.get("detect_version") or pkg.get("version") or "",
+                  "wait_main": bool(st.get("wait_main"))}
         return deploy._custom_body(legacy)
     if t == "command":
         return _write_file("pk_command.cmd", "@echo off\r\n" + st["command"].replace("\r\n", "\n").replace("\n", "\r\n") + "\r\n", "OEM") + \

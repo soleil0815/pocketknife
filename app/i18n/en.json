@@ -6983,5 +6983,6 @@
  "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART": null,
  "/uninstall /quiet /norestart": null,
  "[/\\-][A-Za-z][A-Za-z /\\-]{0,40}": null,
- "Andere Installationsart entfernen (winget-Cache)": "Remove other installer type (winget cache)"
+ "Andere Installationsart entfernen (winget-Cache)": "Remove other installer type (winget cache)",
+ "$global:PKMainOnly = $true\n": null
 }

@@ -708,6 +708,15 @@ def init():
     _migrate_ownership()
     from . import steps
     steps.migrate_run_as()
+    migrate_cache_wait_main()
+
+
+def migrate_cache_wait_main():
+    """2.68.2: existing winget-cache packages wait for their installer only, like winget (new versions get it anyway)."""
+    ex("""UPDATE packages SET steps = json_set(steps, '$.main[0].wait_main', json('true'))
+          WHERE id IN (SELECT package_id FROM winget_cache WHERE package_id IS NOT NULL) AND json_valid(steps)
+            AND json_extract(steps, '$.main[0].type') = 'install' AND json_extract(steps, '$.main[0].source') = 'file'
+            AND json_extract(steps, '$.main[0].wait_main') IS NULL""")
 
 
 def _migrate_ownership():

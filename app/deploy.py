@@ -386,7 +386,9 @@ def _winget_body(p):
     if extra:
         argline += " " + extra
     act = p["winget_action"] in ("install", "upgrade")
+    # 2.68.2: winget waits for its installer; POCKET KNIFE waits for winget only - not for a program the installer opens
     body = f"""
+$global:PKMainOnly = $true
 Set-Location (Split-Path $wg)
 $pkA = {util.psq(argline)}
 PK-Run $wg $pkA
@@ -533,6 +535,8 @@ def _custom_body(p):
     if it == "script":
         body += "\n$sf = Join-Path $PKDir 'pk_script.ps1'\n" + util.ps_write("$sf", p["script"]) + f"PK-RunPs1 $sf {util.psq(args)}\n"
         return body
+    if p.get("wait_main"):
+        body += "$global:PKMainOnly = $true\n"  # 2.68.2: winget cache installer - wait for it only, like winget
     body += f"$f = Join-Path $PKDir {util.psq(p['install_file'])}\n"
     body += "if (-not (Test-Path -LiteralPath $f)) { Write-Output ('Datei nicht gefunden: ' + $f); $global:PKExit = 2; return }\n"
     if it in ("msi", "msp", "msu"):

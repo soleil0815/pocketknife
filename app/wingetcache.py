@@ -963,7 +963,9 @@ def _save_package(e, man, p, folder, file):
     step = {"type": "install", "source": "file", "folder": folder, "install_file": file, "install_type": p["install_type"],
             "arguments": p["arguments"], "copy_folder": True, "detect_name": p["detect_name"],
             "detect_version": p["detect_version"], "product_code": p["product_code"], "success_codes": p["success_codes"],
-            "title": f"{name} {man.get('PackageVersion')}"}
+            "title": f"{name} {man.get('PackageVersion')}",
+            # 2.68.2: like winget, wait for the installer only - not for the program it opens at the end
+            "wait_main": True}
     # 2.63.0: own steps before and after the installation (e.g. "uninstall first") are kept on every new version -
     # only the installation step is replaced. With own steps, winget update schedules use this package for all computers.
     pre, post = [], []
