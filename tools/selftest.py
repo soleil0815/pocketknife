@@ -13834,6 +13834,50 @@ def _():
                 fh.write(old_idx)
         winget.load()
 
+@test("2.68.4 after an update the inventory is matched once more with the new rules - a row left unsure by the old rules (Git) becomes reliable without waiting for the next index update or scan")
+def _():
+    import inspect
+    import sqlite3 as _sq
+    from app import main as _m, winget
+    src = inspect.getsource(_m)
+    blk = src[src.index("key='winget_rematch_version'"):][:700]
+    assert "!= config.VERSION" in blk and "VALUES('winget_rematch_version', ?)\", (config.VERSION,)" in blk and 'scheduler.run_now("rematch")' in blk
+    assert src.index("key='winget_rematch_version'") > src.index("winget.load()")
+    ip = winget.index_path()
+    old_idx = open(ip, "rb").read() if os.path.exists(ip) else None
+    made_c = []
+    try:
+        os.makedirs(os.path.dirname(ip), exist_ok=True)
+        if os.path.exists(ip):
+            os.remove(ip)
+        con = _sq.connect(ip)
+        con.execute("CREATE TABLE packages(rowid INTEGER PRIMARY KEY, id TEXT, name TEXT, moniker TEXT, latest_version TEXT, arp_min_version TEXT, arp_max_version TEXT, hash BLOB)")
+        con.execute("CREATE TABLE norm_names2(norm_name TEXT, package INT64)")
+        con.execute("CREATE TABLE norm_publishers2(norm_publisher TEXT, package INT64)")
+        for rid, pid, pub in ((1, "Git.Git", "The Git Development Community"), (2, "Example.Git", "Git")):
+            con.execute("INSERT INTO packages(rowid, id, name, latest_version) VALUES(?, ?, 'Git', '2.57.0')", (rid, pid))
+            con.execute("INSERT INTO norm_publishers2 VALUES(?, ?)", (pub, rid))
+        con.commit(); con.close()
+        assert winget.load()
+        cid = db.ex("INSERT INTO computers(name, created_at) VALUES('WDS-2684', ?)", (util.now(),))
+        made_c.append(cid)
+        # as stored by the old rules: Git.Git, unsure
+        db.ex("INSERT INTO software(computer_id, name, version, publisher, product_code, winget_id, winget_sure) "
+              "VALUES(?, 'Git', '2.56.1', 'The Git Development Community', 'Git_is1', 'Git.Git', 0)", (cid,))
+        winget.rematch_all()
+        r = db.q1("SELECT winget_id, winget_sure, outdated FROM software WHERE computer_id=?", (cid,))
+        assert (r["winget_id"], r["winget_sure"], r["outdated"]) == ("Git.Git", 1, 1), dict(r)
+    finally:
+        for x in made_c:
+            db.ex("DELETE FROM software WHERE computer_id=?", (x,))
+            db.ex("DELETE FROM computers WHERE id=?", (x,))
+        if os.path.exists(ip):
+            os.remove(ip)
+        if old_idx is not None:
+            with open(ip, "wb") as fh:
+                fh.write(old_idx)
+        winget.load()
+
 
 
 def main():

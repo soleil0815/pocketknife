@@ -81,6 +81,11 @@ async def lifespan(_app):
         # 2.63.2: programs offered once per installer type (Google.Chrome / Google.Chrome.EXE) are now matched reliably
         db.ex("INSERT OR REPLACE INTO settings(key, value) VALUES('flavour_rematch_2632', '1')")
         scheduler.run_now("rematch")
+    if winget.status()["loaded"] and db.val("SELECT value FROM settings WHERE key='winget_rematch_version'") != config.VERSION:
+        # 2.68.4: after every update the inventory is matched once more with the new rules (2.68.3: Git stayed
+        # "nicht eindeutig" until the next index update or scan) - in the background, the start is not delayed
+        db.ex("INSERT OR REPLACE INTO settings(key, value) VALUES('winget_rematch_version', ?)", (config.VERSION,))
+        scheduler.run_now("rematch")
     deploy.recover()
     if config.HTTPS:
         tls.startup_check()

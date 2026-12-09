@@ -2,6 +2,18 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.68.4",
+   "date": "2026-12-09",
+   "items": [
+    {
+     "kind": "fixed",
+     "audience": "admin",
+     "de": "Nach einem Update ordnet POCKET KNIFE die Software einmal neu zu – neue Zuordnungsregeln (z. B. Git über den Hersteller) greifen sofort, nicht erst nach dem nächsten Scan.",
+     "en": "After an update POCKET KNIFE maps the software once more – new mapping rules (e.g. Git by its publisher) apply at once, not only after the next scan."
+    }
+   ]
+  },
+  {
    "version": "2.68.3",
    "date": "2026-12-09",
    "items": [

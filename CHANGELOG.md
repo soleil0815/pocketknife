@@ -2,6 +2,12 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.68.4 (09.12.2026)
+- **winget mapping - new rules apply right after an update:** 2.68.3 decided Git by its publisher, but the stored assignments were only checked again at the next index update or scan, so "winget-Zuordnung nicht eindeutig" stayed. After every update (new version) the server now matches the inventory once more in the background; the start is not delayed
+- **Diagnostic package:** version of the last matching after an update
+- Help (de/en)
+- **Self-test:** startup runs the matching once per version after loading the index; a row stored as unsure by the old rules (Git) becomes reliable and outdated
+
 ## pocketknife-2.68.3 (09.12.2026)
 - **winget mapping - the publisher decides between packages of the same name:** "Git" (publisher The Git Development Community) was "winget-Zuordnung nicht eindeutig" and left out of updates, because several winget packages are called Git (Git.Git, Microsoft.Git and others) and a publisher that only contains a short part of another ("git") scored the same. If the installed publisher clearly fits exactly one of the close candidates - the same or nearly the same publisher in the index, not just a part of it; without a publisher in the index the publisher part of the winget ID - this mapping is now reliable. No publisher, none or two fitting publishers: stays unsure as before. Takes effect at the next matching (server start, index update, scan)
 - **Diagnostic package:** number of programs whose mapping the publisher decided
