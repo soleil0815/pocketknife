@@ -307,10 +307,33 @@ def match(name, publisher, key, msix=False):
         if pick:
             best = pkgs[next(k for k in top if pkgs[k]["id"] == pick)]
             sure = True
+        else:
+            # 2.68.3: same name from different publishers (Git: Git.Git and Microsoft.Git) - the installed publisher decides
+            # when it clearly belongs to exactly one of them
+            hits = [k for k in top if _pub_hit(pkgs[k], pub)]
+            if len(hits) == 1:
+                best, sure = pkgs[hits[0]], True
+                PUB_DECIDED[best["id"]] = 1
     return (best["id"], best["latest"], best["arp"] or best["latest"], sure)
 
 
+def _pub_hit(p, pub):
+    """2.68.3: does the installed publisher (normalized) clearly belong to this package? The publisher from the index
+    must be (nearly) the same - not just a short part ("git" in "thegitdevelopmentcommunity"); without a publisher in
+    the index the publisher part of the winget ID counts (Git.Git: "git", Microsoft.Git: "microsoft")."""
+    if not pub:
+        return False
+    strip = lambda t: t[3:] if t.startswith("the") and len(t) > 6 else t  # noqa: E731
+    a = strip(pub)
+    b = strip(p.get("pub") or "")
+    if b:
+        return a == b or ((b in a or a in b) and min(len(a), len(b)) >= 0.6 * max(len(a), len(b)))
+    seg = norm_pub(str(p.get("id") or "").split(".")[0])
+    return len(seg) >= 3 and seg in a
+
+
 _FLAVOURS = ("exe", "msi")
+PUB_DECIDED: dict = {}  # 2.68.3: winget IDs whose mapping the publisher decided (since start) - diagnostic package
 _GUID = re.compile(r"^\{?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}?$", re.I)
 
 
