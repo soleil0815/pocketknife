@@ -2,6 +2,18 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.68.9",
+   "date": "2026-12-10",
+   "items": [
+    {
+     "kind": "fixed",
+     "audience": "admin",
+     "de": "„Bereits installiert“ hielt bei nebeneinander installierten Versionen (z. B. .NET-Runtime 8 und 9) die falsche für installiert – die veraltete blieb stehen. Jetzt zählt nur dieselbe Hauptversion.",
+     "en": "“Already installed” took the wrong one of several versions installed side by side (e.g. .NET runtime 8 and 9) – the outdated one stayed. Now only the same major version counts."
+    }
+   ]
+  },
+  {
    "version": "2.68.8",
    "date": "2026-12-10",
    "items": [
