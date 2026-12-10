@@ -1,8 +1,11 @@
 # POCKET KNIFE – daily security scan of the published image (ghcr.io/…/pocketknife:latest) with Trivy.
 # New vulnerabilities become known AFTER a release too - this run reports them (failed run → GitHub
 # sends a mail to the owner).
-# It starts nothing by itself: security updates come on patch day (the second Tuesday of the month) – the same rule as
-# in Catalytix, AssetLotse, SAMAUDIT and SAMonboarding. For an urgent fix start "Security update (patch day)" by hand.
+# 2.68.5 (owner's decision 2026-12-10): a vulnerability with an available fix in POCKET KNIFE's own image starts
+# "Security update (patch day)" right away (job start-security-update) – the fix is published as soon as it is there,
+# not on the next patch day. If the fix has not arrived in Debian/PyPI yet, the update finds nothing new and publishes
+# nothing; the next daily scan starts it again. The scan job itself stays read-only; only the small start job may
+# start a workflow. Findings in guacd remain a notice (only the Guacamole project can fix them; see guacd.yml).
 # 2.62.2: a new build of guacd from the Guacamole project is taken over daily by "guacd update" (guacd.yml).
 # Note: GitHub pauses scheduled runs after 60 days without a change in the repository (then re-enable under Actions).
 name: Security scan
@@ -25,6 +28,8 @@ jobs:
     permissions:
       contents: read
       packages: read      # read private image from ghcr.io
+    outputs:
+      fixable: ${{ steps.scan.outputs.fixable }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -51,8 +56,12 @@ jobs:
             if [ -f "trivy-$arch.md" ]; then { echo "### $arch"; cat "trivy-$arch.md"; } >> "$GITHUB_STEP_SUMMARY"; fi
             [ "$r" -gt "$rc" ] && rc=$r
           done
+          # tools/trivy-scan.sh: 1 = vulnerabilities with an available fix, >1 = could not scan
           if [ "$rc" = 1 ]; then
-            echo "::error title=Security scan::The published image has vulnerabilities with an available fix. The next patch day brings it – for an urgent fix start Actions → Security update (patch day) → Run workflow."
+            echo "fixable=true" >> "$GITHUB_OUTPUT"
+            echo "::error title=Security scan::The published image has vulnerabilities with an available fix. The security update starts right away (job start-security-update) and publishes the fix as soon as it is available."
+          else
+            echo "fixable=false" >> "$GITHUB_OUTPUT"
           fi
           # guacd (from the Guacamole project) as a notice only - POCKET KNIFE cannot fix it itself
           G=$(sed -n 's/^\(guacamole\/guacd:[^ ]*\)$/\1/p' docker/guacd.txt | head -n 1)
@@ -61,3 +70,19 @@ jobs:
           [ "$grc" = 0 ] || echo "::warning title=guacd::$G has findings (or could not be scanned) – can only be fixed by the Guacamole project."
           exit "$rc"
 
+  # 2.68.5: a fixable finding in the own image starts the security update now (owner's decision 2026-12-10). Own job
+  # with only actions: write – no checkout, no scanner; only the scheduled scan on main does it (by hand: report only).
+  start-security-update:
+    needs: scan
+    if: always() && needs.scan.outputs.fixable == 'true' && github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start "Security update (patch day)"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/weekly.yml/dispatches" -f ref=main
+          echo "::notice title=Security update::The published image has a vulnerability with a fix – Security update (patch day) was started."

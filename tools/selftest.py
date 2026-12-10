@@ -9571,16 +9571,24 @@ def _():
 
 
 
-@test("CI: daily security scan only reports – security updates come on patch day (or by hand), as in all programs")
+@test("2.68.5 CI: daily security scan reads only; a fixable finding in the own image starts the security update at once (small job, actions: write only)")
 def _():
     root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
     p = os.path.join(root, ".github", "workflows", "security.yml")
     if not os.path.exists(p):
         return  # workflows are not part of the image
     w = open(p, encoding="utf-8").read()
-    assert "remedy:" not in w and "gh workflow run" not in w and "actions: write" not in w, "starts nothing by itself"
-    assert ": write" not in w, "read-only"
-    assert 'exit "$rc"' in w, "a finding still turns the run red (mail)"
+    scan, start = w.split("\n  start-security-update:\n")
+    scan_job = w.split("\n  scan:\n")[1].split("\n  # 2.68.5:")[0]
+    assert ": write" not in scan_job, "the scan job stays read-only"
+    assert "fixable: ${{ steps.scan.outputs.fixable }}" in scan
+    assert 'if [ "$rc" = 1 ]; then\n            echo "fixable=true"' in scan, "only exit code 1 (fix available) counts, not a failed scan"
+    assert 'exit "$rc"' in scan, "a finding still turns the run red (mail)"
+    assert "always() && needs.scan.outputs.fixable == 'true' && github.event_name == 'schedule' && github.ref == 'refs/heads/main'" in start
+    assert "    permissions:\n      actions: write\n    steps:" in start, "only actions: write"
+    assert "actions/workflows/weekly.yml/dispatches\" -f ref=main" in start
+    for word in ("checkout", "trivy", "docker"):
+        assert word not in start.lower(), f"nothing foreign runs where workflows can be started: {word}"
 
 
 @test("2.38.7 Buy me a coffee: only in the administration, a plain link (nothing loaded from the internet)")
