@@ -1098,6 +1098,10 @@ Dateien
   fehler.txt           Warnungen und Fehler mit technischen Details
   bereitstellungen.csv Ziele der Bereitstellungen im Zeitraum (mit Kette: chain_id, Position/Länge)
   fehlgeschlagen.json  Fehlgeschlagene Ziele mit Schrittergebnissen und gekürzter Ausgabe
+  nicht_aktualisiert.json  Ziele, die als erfolgreich/übersprungen endeten („bereits installiert“, „keine passende
+                       Aktualisierung“), deren Programm das Inventar danach aber immer noch als veraltet zeigt –
+                       mit gekürzter Ausgabe und allen installierten Fassungen des Programms auf dem Rechner
+                       (Name, Version, Architektur, Zuordnung, Uninstall-Schlüssel)
   scans.csv            Scan-Verlauf im Zeitraum
 
 {"Anonymisierung: Rechner-, Benutzer-, Server- und Gruppennamen, Domäne, AD-Pfade, IP-, MAC- und Mail-Adressen sind durch "
@@ -1140,6 +1144,7 @@ def _build(days, anonymize, user):
     errors = [f"{r['ts']} [{r['version']}] {r['level']} [{r['category']}] {r['computer'] or ''} {r['message']}"
               for r in logs if r["level"] in ("WARN", "ERROR")]
     targets = db.q("""SELECT t.id, t.deployment_id, d.name AS deployment, d.source, d.chain_id, d.chain_pos, d.chain_len, d.created_by,
+                             t.computer_id, d.package_id, d.package_json,
                              t.computer_name, t.status, t.exit_code,
                              t.message, t.started_at, t.finished_at, t.steps, t.output, d.created_at
                       FROM deployment_targets t JOIN deployments d ON d.id = t.deployment_id
@@ -1164,6 +1169,12 @@ def _build(days, anonymize, user):
                         s[k] = an(v)  # title (first command line, paths), message …
             failed.append({k: r[k] for k in ("version", "deployment_id", "deployment", "source", "chain_pos", "chain_len", "computer_name", "exit_code", "message",
                                               "started_at", "finished_at")} | {"steps": steps, "output_tail": an((r["output"] or "")[-MAX_OUTPUT:])})
+    try:
+        not_updated = _not_updated(targets, an, anonymize)
+    except Exception as e:  # noqa: BLE001 - the package itself must always work
+        not_updated = [{"error": an(str(e))[:500]}]
+    for r in targets:
+        r.pop("package_json", None)
     scans = db.q("""SELECT h.ts, c.name AS computer, h.status, h.duration_ms, h.profile_name, h.error, h.warnings FROM scan_history h
                     LEFT JOIN computers c ON c.id = h.computer_id WHERE h.ts >= ? ORDER BY h.id DESC LIMIT 20000""", (since,))
     for r in scans:
@@ -1205,11 +1216,69 @@ def _build(days, anonymize, user):
         z.writestr("bereitstellungen.csv", _csv(targets, ["version", "deployment_id", "deployment", "source", "chain_id", "chain_pos", "chain_len",
                                                           "created_by", "computer_name", "status", "exit_code", "message", "started_at", "finished_at"]))
         z.writestr("fehlgeschlagen.json", json.dumps(failed, ensure_ascii=False, indent=1, default=str))
+        z.writestr("nicht_aktualisiert.json", json.dumps(not_updated, ensure_ascii=False, indent=1, default=str))
         z.writestr("scans.csv", _csv(scans, ["ts", "version", "computer", "status", "duration_ms", "profile_name", "error", "warnings"]))
     an.flush()  # remember new placeholders permanently (lookup, same placeholders in the next package)
     from . import pklog
     pklog.info("system", f"Diagnosepaket erstellt ({f'{days} Tage' if days > 0 else 'seit dem Update'}, {'anonymisiert' if anonymize else 'nicht anonymisiert'}).", user=user)
     return buf.getvalue(), f"pocketknife-diagnose-{config.VERSION}-{util.now()[:10]}-{label}{'-anonym' if anonymize else ''}.zip"
+
+
+MAX_NOT_UPDATED = 200
+
+
+def _winget_ids_of(r):
+    """winget IDs a deployment updates: winget steps in the snapshot, or the winget-cache package it ran."""
+    ids = set()
+    try:
+        pkg = json.loads(r.get("package_json") or "{}")
+    except ValueError:
+        pkg = {}
+    if isinstance(pkg, dict):
+        if pkg.get("winget_id"):
+            ids.add(str(pkg["winget_id"]).lower())
+        st = pkg.get("steps")
+        for sec in (st.values() if isinstance(st, dict) else []):
+            for s in (sec if isinstance(sec, list) else []):
+                if isinstance(s, dict) and s.get("winget_id"):
+                    ids.add(str(s["winget_id"]).lower())
+    if r.get("package_id"):
+        w = db.val("SELECT winget_id FROM winget_cache WHERE package_id=?", (r["package_id"],))
+        if w:
+            ids.add(str(w).lower())
+    return ids
+
+
+def _not_updated(targets, an, anonymize):
+    """2.68.9: targets that ended as success/skipped ("Bereits installiert", "keine passende Aktualisierung") while
+    the inventory still shows the program as outdated afterwards - they never show up among the failed ones.
+    With the output tail and every installed version of the program on that computer."""
+    from . import deploy
+    out: list = []
+    seen = set()
+    for r in targets:
+        if r["status"] not in ("success", "skipped") or not r.get("computer_id"):
+            continue
+        for wid in sorted(_winget_ids_of(r)):
+            if (r["computer_id"], wid) in seen:
+                continue  # newest target per computer and program (targets come newest first)
+            seen.add((r["computer_id"], wid))
+            rows = db.q("""SELECT name, version, arch, hive, product_code, winget_id, winget_sure, winget_latest, outdated
+                           FROM software WHERE computer_id=? AND lower(winget_id)=?""", (r["computer_id"], wid))
+            if not any(x["outdated"] for x in rows):
+                continue
+            out.append({"version": r.get("version"), "deployment_id": r["deployment_id"], "deployment": r["deployment"],
+                        "source": r["source"], "computer_name": r["computer_name"], "status": r["status"],
+                        "exit_code": r["exit_code"], "message": r["message"], "finished_at": r["finished_at"],
+                        "winget_id": wid,
+                        "installed": [{"name": an(x["name"]), "version": x["version"], "arch_name": deploy.name_arch(x["name"]),
+                                       "arch_registry": x["arch"], "hive": x["hive"], "uninstall_key": an(x["product_code"]),
+                                       "winget_sure": x["winget_sure"], "latest": x["winget_latest"], "outdated": x["outdated"]}
+                                      for x in rows],
+                        "output_tail": an((r["output"] or "")[-MAX_OUTPUT:])})
+            if len(out) >= MAX_NOT_UPDATED:
+                return out
+    return out
 
 
 def _schedules_info(an, anonymize):

@@ -10,6 +10,12 @@
      "audience": "admin",
      "de": "„Bereits installiert“ hielt bei nebeneinander installierten Versionen (z. B. .NET-Runtime 8 und 9) die falsche für installiert – die veraltete blieb stehen. Jetzt zählt nur dieselbe Hauptversion.",
      "en": "“Already installed” took the wrong one of several versions installed side by side (e.g. .NET runtime 8 and 9) – the outdated one stayed. Now only the same major version counts."
+    },
+    {
+     "kind": "improved",
+     "audience": "admin",
+     "de": "Diagnosepaket: neue Datei nicht_aktualisiert.json – Updates, die „erfolgreich“ oder „bereits installiert“ endeten, obwohl das Programm danach noch veraltet ist, mit Ausgabe und allen installierten Fassungen.",
+     "en": "Diagnostic package: new file nicht_aktualisiert.json – updates that ended “successful” or “already installed” while the program is still outdated afterwards, with output and every installed version."
     }
    ]
   },

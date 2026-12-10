@@ -14216,6 +14216,43 @@ def _():
     out = run(smarty86, xa)
     assert "PKRUN" in out and "8.0.25" in out, out
 
+@test("2.68.9 diagnostic package: nicht_aktualisiert.json - targets that ended as success/'already installed'/'no applicable update' while the inventory still shows the program outdated, with every installed version and the output (anonymized)")
+def _():
+    import io as _io
+    import zipfile as _zf
+    from app import deploy, diagnostics
+    made_c, dids = [], []
+    try:
+        cid = db.ex("INSERT INTO computers(name, created_at) VALUES('SMARTY-2689', ?)", (util.now(),))
+        made_c.append(cid)
+        ins = ("INSERT INTO software(computer_id, name, version, product_code, winget_id, winget_sure, winget_latest, outdated, arch) "
+               "VALUES(?, ?, ?, ?, 'Test.Rt2689', 1, '8.0.34', ?, 'x86')")
+        db.ex(ins, (cid, "Microsoft Windows Desktop Runtime - 8.0.25 (x64)", "8.0.25.35812", "{11111111-0000-0000-0000-000000000064}", 1))
+        db.ex(ins, (cid, "Microsoft Windows Desktop Runtime - 8.0.34 (x86)", "8.0.34.36622", "{11111111-0000-0000-0000-000000000086}", 0))
+        did = deploy.create(deploy.adhoc_winget("Test.Rt2689"), [cid], "t", start_now=False)
+        dids.append(did)
+        db.ex("UPDATE deployment_targets SET status='skipped', message='Bereits installiert – übersprungen', finished_at=?, "
+              "output='Bereits installiert: Microsoft Windows Desktop Runtime - 9.0.23 (x64) 72.92.61674 - übersprungen. SMARTY-2689' "
+              "WHERE deployment_id=?", (util.now(), did))
+        z = _zf.ZipFile(_io.BytesIO(diagnostics.build(7, True)[0]))
+        assert "nicht_aktualisiert.json" in z.namelist() and "nicht_aktualisiert.json" in z.read("LIESMICH.txt").decode("utf-8")
+        nu = [x for x in json.loads(z.read("nicht_aktualisiert.json")) if x.get("winget_id") == "test.rt2689"]
+        assert len(nu) == 1 and nu[0]["status"] == "skipped" and "72.92.61674" in nu[0]["output_tail"], nu
+        assert {(i["arch_name"], i["outdated"]) for i in nu[0]["installed"]} == {("x64", 1), ("x86", 0)}
+        assert "SMARTY-2689" not in z.read("nicht_aktualisiert.json").decode("utf-8"), "computer name anonymized"
+        assert "package_json" not in z.read("bereitstellungen.csv").decode("utf-8")
+        # brought up to date afterwards: not listed any more
+        db.ex("UPDATE software SET outdated=0 WHERE computer_id=?", (cid,))
+        z = _zf.ZipFile(_io.BytesIO(diagnostics.build(7, True)[0]))
+        assert not [x for x in json.loads(z.read("nicht_aktualisiert.json")) if x.get("winget_id") == "test.rt2689"]
+    finally:
+        for d_ in dids:
+            db.ex("DELETE FROM deployment_targets WHERE deployment_id=?", (d_,))
+            db.ex("DELETE FROM deployments WHERE id=?", (d_,))
+        for c_ in made_c:
+            db.ex("DELETE FROM software WHERE computer_id=?", (c_,))
+            db.ex("DELETE FROM computers WHERE id=?", (c_,))
+
 
 
 def main():
