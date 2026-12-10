@@ -2,6 +2,14 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.68.6 (10.12.2026)
+- **.NET Desktop Runtime - the 32-bit installation is updated as well:** x86 and x64 are offered under one winget ID; `winget upgrade` only sees the 64-bit one and reports "no applicable update", so the 32-bit runtime stayed one patch behind (until Windows Update caught up). If the inventory shows an outdated 32-bit installation next to the 64-bit one under the same ID (architecture taken from "(x86)"/"(x64)" in the name - the registry hive does not tell it for these bundles), every winget update of this ID afterwards runs `winget install --architecture x86 --force` when that installation is still there. Its failure counts if the update itself was fine
+- **winget step - architecture:** new field "Architektur" (automatic, x64, x86, arm64) → `--architecture`; "Paket aus winget anlegen …" on an "(x86)" program presets x86 (before, a package always got the installer winget picks, i.e. 64-bit). A step with an architecture other than the winget-cache installer is not served from the cache
+- **Fixed: 32-bit and 64-bit are no duplicates:** since 2.68.0 the cleanup of programs installed twice treated the x86 and x64 runtime as two installations of one program and could uninstall the older one. Duplicates are now only looked for within the same architecture (reinstall of a kept 32-bit installation with `--architecture x86`); older deployments keep working
+- **Diagnostic package:** programs with a 32-bit and a 64-bit installation on one computer
+- Help (de/en)
+- **Self-test:** architecture from the name, x86 keys only for an outdated x86 next to x64, no duplicate across architectures, duplicates within x86, old list format, deployment snapshot, step field (validated, only for install/upgrade, cache skipped for another architecture, editor preset); the x86 block in PowerShell under Constrained Language (runs only when the old installation is there, exit codes combined)
+
 ## pocketknife-2.68.5 (10.12.2026)
 - **Security update as soon as a fix is there (owner's decision):** if the daily security scan finds a vulnerability with an available fix in POCKET KNIFE's own image, it starts "Security update (patch day)" right away instead of waiting for the next patch day. The scan job stays read-only; a small extra job with only `actions: write` (no checkout, no scanner) starts the update, and only for the scheduled run on main. If the fix has not arrived in Debian or on PyPI yet, the update finds nothing new and publishes nothing; the next daily scan tries again. Findings in guacd stay a notice (guacd update)
 - Help (de/en), README (de/en)

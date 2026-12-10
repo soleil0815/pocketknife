@@ -363,6 +363,8 @@ def clean_step(s, label="Schritt"):
             o.update({"winget_id": wid, "winget_version": ver,
                       "winget_action": s.get("winget_action") if s.get("winget_action") in ("install", "upgrade", "uninstall") else "install",
                       "winget_scope": s.get("winget_scope") if s.get("winget_scope") in ("machine", "user", "") else "machine",
+                      # 2.68.6: architecture of the installer ("" = winget decides; x86 e.g. for the 32-bit .NET runtime)
+                      "winget_arch": s.get("winget_arch") if s.get("winget_arch") in ("x64", "x86", "arm64") else "",
                       "extra_args": (s.get("extra_args") or "").strip()[:500]})
         else:
             folder = (s.get("folder") or "").strip().strip("\\/")
@@ -569,7 +571,10 @@ def legacy_steps(p):
                    "winget_version": p.get("winget_version") or "", "winget_scope": p.get("winget_scope") or "",
                    "extra_args": p.get("extra_args") or "", "success_codes": "0,3010,1641"})
         if p.get("dedupe_keys"):
-            st["dedupe_keys"] = list(p["dedupe_keys"])  # 2.68.0: winget update removes a second, older installation
+            dk = p["dedupe_keys"]
+            st["dedupe_keys"] = {a: list(v) for a, v in dk.items()} if isinstance(dk, dict) else list(dk)  # 2.68.0: winget update removes a second, older installation
+        if p.get("x86_keys"):
+            st["x86_keys"] = list(p["x86_keys"])  # 2.68.6: the 32-bit installation is brought up to date as well
     elif p.get("install_type") == "script":
         st = {**st, "type": "powershell", "script": p.get("script") or "", "success_codes": p.get("success_codes") or "0"}
     else:

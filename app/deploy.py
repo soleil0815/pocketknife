@@ -228,18 +228,53 @@ def update_with_package(row, wid, ids, user, pkg_name=None, **kw):
     return create(pkg, ids, user, package_id=row["id"], **kw)
 
 
+_KEY_OK = re.compile(r"[^\\/\x00-\x1f]{1,200}")
+
+
+def name_arch(name):
+    """2.68.6: architecture named in the program name - "(x86)" / "(x64)" (.NET runtimes, 7-Zip ...), else None.
+    The registry hive does not tell it: e.g. the .NET runtime bundles of both architectures are registered as 32-bit."""
+    n = (name or "").lower()
+    if re.search(r"\bx86\b|\b32[- ]?bit\b", n):
+        return "x86"
+    if re.search(r"\b(x64|amd64|arm64)\b|\b64[- ]?bit\b", n):
+        return "x64"
+    return None
+
+
+def _winget_rows(wid):
+    return db.q("SELECT computer_id, name, product_code, outdated FROM software WHERE lower(winget_id)=lower(?) "
+                "AND COALESCE(winget_sure, 1)=1 AND product_code IS NOT NULL AND product_code != '' "
+                "AND COALESCE(hive, '') != 'MSIX'", (str(wid or ""),))
+
+
 def duplicate_keys(wid):
     """2.68.0: uninstall keys (inventory, reliable mapping) of this program - only if some computer has it installed
-    twice (e.g. 7-Zip as EXE and as MSI). Then a winget update afterwards removes the older one. [] = never twice."""
-    rows = db.q("SELECT computer_id, product_code FROM software WHERE lower(winget_id)=lower(?) AND COALESCE(winget_sure, 1)=1 "
-                "AND product_code IS NOT NULL AND product_code != '' AND COALESCE(hive, '') != 'MSIX'", (str(wid or ""),))
+    twice (e.g. 7-Zip as EXE and as MSI). Then a winget update afterwards removes the older one. {} = never twice.
+    2.68.6: per architecture - the 32-bit and the 64-bit .NET runtime are no duplicates of each other, each one only
+    with an installation of the same architecture ({"x86": [...], "x64": [...], "": [...]} - "" = not named)."""
     per: dict = {}
-    for r in rows:
-        per.setdefault(r["computer_id"], set()).add(str(r["product_code"]).strip())
-    if not any(len(v) > 1 for v in per.values()):
-        return []
-    keys = {k for v in per.values() for k in v if re.fullmatch(r"[^\\/\x00-\x1f]{1,200}", k)}
-    return sorted(keys)[:40]
+    for r in _winget_rows(wid):
+        per.setdefault((r["computer_id"], name_arch(r["name"]) or ""), set()).add(str(r["product_code"]).strip())
+    out: dict = {}
+    for (_cid, arch), keys in per.items():
+        if len(keys) > 1:
+            out.setdefault(arch, set()).update(k for k in keys if _KEY_OK.fullmatch(k))
+    return {a: sorted(v)[:40] for a, v in sorted(out.items()) if len(v) > 1}
+
+
+def x86_keys(wid):
+    """2.68.6: uninstall keys of outdated 32-bit installations on computers that also have the 64-bit one under the
+    same winget ID (.NET Desktop Runtime x86 + x64): winget upgrade only sees the 64-bit one ("no applicable update"),
+    so the 32-bit one is installed afterwards with --architecture x86. [] = nowhere."""
+    per: dict = {}
+    for r in _winget_rows(wid):
+        per.setdefault(r["computer_id"], []).append(r)
+    keys: set = set()
+    for rows in per.values():
+        if any(name_arch(r["name"]) == "x64" for r in rows):
+            keys.update(str(r["product_code"]).strip() for r in rows if name_arch(r["name"]) == "x86" and r["outdated"])
+    return sorted(k for k in keys if _KEY_OK.fullmatch(k))[:40]
 
 
 def adhoc_winget(wid, action="upgrade", scope=None):
@@ -249,7 +284,10 @@ def adhoc_winget(wid, action="upgrade", scope=None):
     if action in ("upgrade", "install"):
         dk = duplicate_keys(wid)
         if dk:
-            p["dedupe_keys"] = dk  # 2.68.0: afterwards only the newest installation stays
+            p["dedupe_keys"] = dk  # 2.68.0: afterwards only the newest installation stays (2.68.6: per architecture)
+        xk = x86_keys(wid)
+        if xk:
+            p["x86_keys"] = xk  # 2.68.6: the 32-bit installation is brought up to date as well
     validate_package(p)
     return p
 
@@ -378,6 +416,8 @@ def _winget_body(p):
         scope = p.get("winget_scope")
         if scope in ("machine", "user"):
             args += ["--scope", scope]
+        if p.get("winget_arch") in ("x64", "x86", "arm64"):
+            args += ["--architecture", p["winget_arch"]]  # 2.68.6
     else:
         args += ["--silent"]
     # Quote fixed arguments if needed; append the additional arguments unchanged (their own quotation marks stay)
@@ -440,9 +480,40 @@ if ($global:PKExit -eq -1978335189) {
   elseif ($pkT -match 'does not apply to your system|nicht f\\S{1,2}r Ihr System') { $global:PKExit = 9012 }
 }
 """
+    if act and p.get("x86_keys"):
+        body += x86_ps(p["x86_keys"], argline)
     if act and p.get("dedupe_keys"):
-        body += dedupe_ps(p["dedupe_keys"], argline)
+        dk = p["dedupe_keys"]
+        for arch, keys in (sorted(dk.items()) if isinstance(dk, dict) else [("", dk)]):  # list: before 2.68.6
+            if keys:
+                body += dedupe_ps(keys, argline + (f" --architecture {arch}" if arch == "x86" else ""))
     return _winget_find() + body
+
+
+def x86_ps(keys, argline):
+    """2.68.6: 32-bit and 64-bit installed under one winget ID (.NET Desktop Runtime): winget upgrade only sees the
+    64-bit one. If an outdated 32-bit installation (keys from the inventory) is still there, winget installs the
+    current 32-bit version (install --architecture x86 --force - the runtime replaces its older patch version).
+    Its failure counts when the update itself was fine."""
+    line = re.sub(r"\s--architecture\s+\S+", "", re.sub(r"^upgrade ", "install ", argline)) + " --architecture x86 --force"
+    return f"""
+if ($null -ne $wg) {{
+  $pkMainExit = $global:PKExit
+  $pkRoots = @('HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall', 'HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall')
+  $pkX86 = $false
+  foreach ($k in @({', '.join(util.psq(k) for k in keys)})) {{
+    foreach ($root in $pkRoots) {{ if (Test-Path -LiteralPath (Join-Path $root $k)) {{ $pkX86 = $true }} }}
+  }}
+  if ($pkX86) {{
+    Write-Output ''
+    Write-Output '32-Bit-Fassung (x86) ist ebenfalls installiert und veraltet - wird aktualisiert:'
+    PK-Run $wg {util.psq(line)}
+    if (($pkMainExit -eq 0 -or $pkMainExit -eq -1978335189) -and $global:PKExit -ne 0) {{ $pkMainExit = $global:PKExit }}
+    elseif ($pkMainExit -eq -1978335189) {{ $pkMainExit = 0 }}
+  }}
+  $global:PKExit = $pkMainExit
+}}
+"""
 
 
 def dedupe_ps(keys, argline):
