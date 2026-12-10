@@ -2,6 +2,30 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.68.6",
+   "date": "2026-12-10",
+   "items": [
+    {
+     "kind": "improved",
+     "audience": "admin",
+     "de": "Ist ein Programm als 32- und 64-Bit-Fassung installiert (z. B. .NET Desktop Runtime), aktualisieren winget-Updates jetzt auch die 32-Bit-Fassung.",
+     "en": "If a program is installed as 32-bit and 64-bit (e.g. .NET Desktop Runtime), winget updates now update the 32-bit installation as well."
+    },
+    {
+     "kind": "new",
+     "audience": "admin",
+     "de": "winget-Schritte haben ein Feld „Architektur“ (z. B. 32-Bit) – „Paket aus winget anlegen“ stellt es bei „(x86)“-Programmen gleich passend ein.",
+     "en": "winget steps have an “Architecture” field (e.g. 32-bit) – “Create package from winget” presets it for “(x86)” programs."
+    },
+    {
+     "kind": "fixed",
+     "audience": "admin",
+     "de": "Die 32- und 64-Bit-Fassung eines Programms gelten nicht mehr als doppelte Installation – die ältere wird nicht mehr entfernt.",
+     "en": "The 32-bit and 64-bit installation of a program no longer count as installed twice – the older one is no longer removed."
+    }
+   ]
+  },
+  {
    "version": "2.68.5",
    "date": "2026-12-10",
    "items": [

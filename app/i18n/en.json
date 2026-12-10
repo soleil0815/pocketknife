@@ -6984,5 +6984,12 @@
  "/uninstall /quiet /norestart": null,
  "[/\\-][A-Za-z][A-Za-z /\\-]{0,40}": null,
  "Andere Installationsart entfernen (winget-Cache)": "Remove other installer type (winget cache)",
- "$global:PKMainOnly = $true\n": null
+ "$global:PKMainOnly = $true\n": null,
+ " --architecture x86 --force": null,
+ " --architecture {0}": null,
+ "\\b(x64|amd64|arm64)\\b|\\b64[- ]?bit\\b": null,
+ "\\bx86\\b|\\b32[- ]?bit\\b": null,
+ "Automatisch (winget wählt)": "Automatic (winget decides)",
+ "Für Programme, die es unter derselben winget-ID als 32- und 64-Bit gibt (z. B. .NET Desktop Runtime). Automatisch: winget nimmt die passende für den Computer.": "For programs offered as 32-bit and 64-bit under the same winget ID (e.g. .NET Desktop Runtime). Automatic: winget takes the one that fits the computer.",
+ "ARM64": "ARM64"
 }

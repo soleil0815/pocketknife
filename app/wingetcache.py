@@ -1450,6 +1450,8 @@ def step_for(st, c, pkg=None):
     e = ready().get(str(st.get("winget_id") or "").lower())
     if not e or not _released(e):
         return None
+    if st.get("winget_arch") and st["winget_arch"] != str(e["inst_arch"] or e["arch"] or "x64").lower():
+        return None  # 2.68.6: a different architecture chosen in the step (e.g. x86) - the cache holds another installer
     if st.get("winget_version") and str(st["winget_version"]) != str(e["version"]):
         return None  # a specific other version is requested – the cache only has the current one
     sw = db.q("SELECT version, arch, scope FROM software WHERE computer_id=? AND lower(winget_id)=?",

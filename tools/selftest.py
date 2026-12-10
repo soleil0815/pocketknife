@@ -6853,7 +6853,7 @@ def _():
     assert wc._arch_ok({"os_arch": "32-Bit"}, [], "x86") and not wc._arch_ok({"os_arch": "32-Bit"}, [], "x64")
     assert not wc._arch_ok({"os_arch": "64-Bit"}, [{"arch": "x86"}], "x64"), "x86 installed, x64 installer: no"
     src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "wingetcache.py"), encoding="utf-8").read()
-    assert src.count('e["inst_arch"] or e["arch"]') == 2, "split and winget step take the architecture of the installer"
+    assert src.count('e["inst_arch"] or e["arch"]') == 3, "split, winget step and (2.68.6) the step's chosen architecture take the architecture of the installer"
 
 
 @test("2.35.5 Repeat with current state: snippet marked firmly (also with shortened name), switched-off steps stay off")
@@ -13647,12 +13647,12 @@ def _():
         made_c.append(cid)
         msi = "{23170F69-40C1-2702-2606-000001000000}"
         db.ex("INSERT INTO software(computer_id, name, version, product_code, winget_id, winget_sure) VALUES(?, '7-Zip 26.05 (x64)', '26.05', '7-Zip', 'Test.Dup2680', 1)", (cid,))
-        assert deploy.duplicate_keys("Test.Dup2680") == [] and "dedupe_keys" not in deploy.adhoc_winget("Test.Dup2680")
+        assert deploy.duplicate_keys("Test.Dup2680") == {} and "dedupe_keys" not in deploy.adhoc_winget("Test.Dup2680")
         assert "Doppelt installiert" not in deploy._winget_body(deploy.adhoc_winget("Test.Dup2680"))
         db.ex("INSERT INTO software(computer_id, name, version, product_code, winget_id, winget_sure) VALUES(?, '7-Zip 26.06 (x64 edition)', '26.06', ?, 'Test.Dup2680', 1)", (cid, msi))
-        assert deploy.duplicate_keys("Test.Dup2680") == sorted(["7-Zip", msi])
+        assert deploy.duplicate_keys("Test.Dup2680") == {"x64": sorted(["7-Zip", msi])}  # 2.68.6: per architecture
         p = deploy.adhoc_winget("Test.Dup2680")
-        assert p["dedupe_keys"] == sorted(["7-Zip", msi]) and "dedupe_keys" not in deploy.adhoc_winget("Test.Dup2680", "uninstall")
+        assert p["dedupe_keys"] == {"x64": sorted(["7-Zip", msi])} and "dedupe_keys" not in deploy.adhoc_winget("Test.Dup2680", "uninstall")
         body = deploy._winget_body(p)
         assert "Doppelt installiert" in body and "msiexec.exe /x" in body and "/fomus" in body and "--force" in body
         assert "install --id Test.Dup2680" in body and "$global:PKExit = $pkKeep" in body
@@ -13726,7 +13726,7 @@ def _():
     i = js.index("async function packageDlg(")
     blk = js[i:js.index("let selKey", i)]
     assert "steps: { pre: [], main: preset.uninstall ? [newStep('uninstall'" in blk
-    assert ": preset.winget_id ? [newStep('install', { source: 'winget', winget_id: preset.winget_id })] : [], post: [] }" in blk
+    assert ": preset.winget_id ? [newStep('install', { source: 'winget', winget_id: preset.winget_id," in blk and "})] : [], post: [] } };" in blk  # 2.68.6: + winget_arch
     assert "newStep('install', preset.winget_id ?" not in blk  # the old preset "Install" step for every new package
     assert "Noch keine Schritte – über + hinzufügen" in js  # the empty section shows how to add a step
     # the server saves a package with an empty main section as long as another section has a step
@@ -13885,6 +13885,99 @@ def _():
             with open(ip, "wb") as fh:
                 fh.write(old_idx)
         winget.load()
+
+@test("2.68.6 .NET Desktop Runtime x86 + x64 under one winget ID: the outdated 32-bit installation is updated as well (--architecture x86), and the two architectures never count as a duplicate of each other")
+def _():
+    import inspect
+    import re
+    from app import deploy, pslint, steps
+    assert [deploy.name_arch(n) for n in ("Microsoft Windows Desktop Runtime - 10.0.1 (x86)", "Microsoft Windows Desktop Runtime - 10.0.1 (x64)",
+                                           "7-Zip 26.06 (x64 edition)", "Git", "Tool 32-bit")] == ["x86", "x64", "x64", None, "x86"]
+    made_c, dids = [], []
+    wid = "Test.Rt2686"
+    ins = ("INSERT INTO software(computer_id, name, version, product_code, winget_id, winget_sure, outdated) "
+           "VALUES(?, ?, ?, ?, ?, 1, ?)")
+    try:
+        def pc(n):
+            cid = db.ex("INSERT INTO computers(name, created_at) VALUES(?, ?)", (n, util.now()))
+            made_c.append(cid)
+            return cid
+        a, b, c = pc("PC-2686A"), pc("PC-2686B"), pc("PC-2686C")
+        db.ex(ins, (a, "Microsoft Windows Desktop Runtime - 10.0.1 (x64)", "10.0.1", "{AAAAAAAA-0000-0000-0000-000000000064}", wid, 0))
+        db.ex(ins, (a, "Microsoft Windows Desktop Runtime - 10.0.0 (x86)", "10.0.0", "{AAAAAAAA-0000-0000-0000-000000000086}", wid, 1))
+        db.ex(ins, (b, "Microsoft Windows Desktop Runtime - 9.0.0 (x86)", "9.0.0", "{BBBBBBBB-0000-0000-0000-000000000086}", wid, 1))  # only x86: winget sees it
+        db.ex(ins, (c, "Microsoft Windows Desktop Runtime - 10.0.1 (x64)", "10.0.1", "{AAAAAAAA-0000-0000-0000-000000000064}", wid, 0))
+        db.ex(ins, (c, "Microsoft Windows Desktop Runtime - 10.0.1 (x86)", "10.0.1", "{CCCCCCCC-0000-0000-0000-000000000086}", wid, 0))  # current
+        # before 2.68.6 the 32-bit runtime counted as a second installation and the older one was uninstalled
+        assert deploy.duplicate_keys(wid) == {}
+        assert deploy.x86_keys(wid) == ["{AAAAAAAA-0000-0000-0000-000000000086}"]
+        p = deploy.adhoc_winget(wid)
+        assert p["x86_keys"] == ["{AAAAAAAA-0000-0000-0000-000000000086}"] and "dedupe_keys" not in p
+        assert "x86_keys" not in deploy.adhoc_winget(wid, "uninstall")
+        body = deploy._winget_body(p)
+        assert f"install --id {wid}" in body and "--architecture x86 --force" in body and "32-Bit-Fassung" in body
+        assert body.index("32-Bit-Fassung") > body.index("$pkA =")
+        xs = deploy.x86_ps(["{K}"], "upgrade --id X --exact --architecture x64")
+        assert pslint.check(xs) == [] and "--architecture x64" not in xs and "-ErrorAction Stop" not in xs and not re.search(r"(?m)^\s*exit\b", xs)
+        # two 32-bit installations on one computer: cleaned up within x86 only, reinstall with --architecture x86
+        db.ex(ins, (b, "Microsoft Windows Desktop Runtime - 9.0.1 (x86)", "9.0.1", "{BBBBBBBB-0000-0000-0000-000000000087}", wid, 0))
+        dk = deploy.duplicate_keys(wid)
+        assert list(dk) == ["x86"] and dk["x86"] == ["{BBBBBBBB-0000-0000-0000-000000000086}", "{BBBBBBBB-0000-0000-0000-000000000087}"]
+        body = deploy._winget_body(deploy.adhoc_winget(wid))
+        assert "Doppelt installiert" in body and "--architecture x86 --force" in body.split("Doppelt installiert")[0][-6000:] + body
+        assert body.count("Doppelt installiert") >= 1 and "$pkKeys = @('{AAAAAAAA" not in body
+        # old deployments (list) still work
+        assert "Doppelt installiert" in deploy._winget_body({**deploy.adhoc_winget(wid), "dedupe_keys": ["{X}", "{Y}"]})
+        # through the deployment: the step keeps both
+        did = deploy.create(deploy.adhoc_winget(wid), [a], "t", start_now=False)
+        dids.append(did)
+        snap = json.loads(db.val("SELECT package_json FROM deployments WHERE id=?", (did,)))
+        st = [x for _k, x in steps.iter_steps(steps.normalize(snap))][0]
+        assert st.get("x86_keys") and isinstance(st.get("dedupe_keys"), dict) and "32-Bit-Fassung" in steps.body_for(st, snap)
+        # the architecture can also be chosen in a winget step (package "Paket aus winget anlegen" for an "(x86)" program)
+        ws = {"type": "install", "source": "winget", "winget_id": wid, "winget_action": "install", "conditions": {}}
+        assert steps.clean_step({**ws, "winget_arch": "x86"})["winget_arch"] == "x86"
+        assert steps.clean_step({**ws, "winget_arch": "x86; calc"})["winget_arch"] == "" and steps.clean_step(ws)["winget_arch"] == ""
+        assert "--architecture x86" in steps.body_for(steps.clean_step({**ws, "winget_arch": "x86"}), {})
+        assert "--architecture" not in steps.body_for(steps.clean_step(ws), {})
+        assert "--architecture" not in deploy._winget_body({**deploy.adhoc_winget(wid, "uninstall"), "winget_arch": "x86"})
+        from app import wingetcache
+        assert 'st["winget_arch"] != str(e["inst_arch"] or e["arch"] or "x64").lower()' in inspect.getsource(wingetcache.step_for)
+        js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "app.js"), encoding="utf-8").read()
+        assert "field('Architektur', sl(st, 'winget_arch'" in js and "winget_arch: /\\bx86\\b|\\b32[- ]?bit\\b/i.test(preset.name || '') ? 'x86' : ''" in js
+        pw = os.environ.get("PK_PWSH")
+        if pw and os.path.exists(pw):
+            import subprocess
+            import tempfile
+
+            def run(main_exit, x86_exit, present):
+                code = ("function Test-Path { param([string]$LiteralPath) return " + ("$true" if present else "$false") + " }\n"
+                        "function PK-Run { Write-Output ('PKRUN ' + $args[1]); $global:PKExit = " + str(x86_exit) + " }\n"
+                        "$wg = 'winget'; $global:PKExit = " + str(main_exit) + "\n"
+                        + deploy.x86_ps(["{K}"], "upgrade --id Test.Rt --exact") + "\n'EXIT ' + $global:PKExit")
+                with tempfile.TemporaryDirectory() as d:
+                    f = os.path.join(d, "x.ps1")
+                    with open(f, "w", encoding="utf-8-sig") as fh:
+                        fh.write(code)
+                    r = subprocess.run([pw, "-NoProfile", "-NonInteractive", "-Command",
+                                        f"$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'; & '{f}'"],
+                                       capture_output=True, text=True, timeout=60)
+                return r.stdout + r.stderr
+            out = run(-1978335189, 0, True)
+            assert "PKRUN install --id Test.Rt --exact --architecture x86 --force" in out and "EXIT 0" in out, out
+            out = run(0, 1603, True)
+            assert "EXIT 1603" in out, out
+            out = run(1, 0, True)
+            assert "EXIT 1" in out, out
+            out = run(-1978335189, 0, False)
+            assert "PKRUN" not in out and "EXIT -1978335189" in out, out
+    finally:
+        for d_ in dids:
+            db.ex("DELETE FROM deployment_targets WHERE deployment_id=?", (d_,))
+            db.ex("DELETE FROM deployments WHERE id=?", (d_,))
+        for x in made_c:
+            db.ex("DELETE FROM software WHERE computer_id=?", (x,))
+            db.ex("DELETE FROM computers WHERE id=?", (x,))
 
 
 

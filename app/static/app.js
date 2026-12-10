@@ -4641,7 +4641,7 @@ async function packageDlg(pidOrPkg, preset = {}) {
   const newStep = (type, extra = {}) => ({ id: Math.random().toString(16).slice(2, 10), type, enabled: true, run_as: 'inherit', on_error: 'stop', timeout_min: 0,
     title: '', conditions: JSON.parse(JSON.stringify(meta.default_conditions)),
     ...({ install: { source: 'file', folder: '', install_file: '', install_type: '', arguments: '', copy_folder: true, detect_name: '', detect_version: '', success_codes: '0,3010,1641',
-      winget_id: '', winget_action: 'install', winget_version: '', winget_scope: 'machine', extra_args: '' },
+      winget_id: '', winget_action: 'install', winget_version: '', winget_scope: 'machine', winget_arch: '', extra_args: '' },
     uninstall: { match_name: '', match_version: '', command: '', cleanup: false, all_matches: true, missing_ok: true },
     command: { command: '', success_codes: '0' }, powershell: { script: '', success_codes: '0' }, nested: { package_id: (meta.packages.find((x) => pkOffer(x) && (!p || x.id !== p.id)) || {}).id },
     filecopy: { source: '', target: '%ProgramData%\\', overwrite: true }, registry: { view: '64', success_codes: '0', entries: [{ action: 'set', path: 'HKLM\\SOFTWARE\\', name: '', kind: 'REG_SZ', data: '' }] }, scan: { profile_id: null }, reboot: { delay_sec: 60, wait_minutes: 20, message: '' },
@@ -4651,7 +4651,8 @@ async function packageDlg(pidOrPkg, preset = {}) {
     // 2.68.1: a new package starts with empty steps (like preparation/completion) - the admin picks the first step via +;
     // only a package made from a program (uninstall / winget) comes with its step
     steps: { pre: [], main: preset.uninstall ? [newStep('uninstall', { match_name: preset.uninstall.pattern, match_version: preset.uninstall.version || '' })]
-      : preset.winget_id ? [newStep('install', { source: 'winget', winget_id: preset.winget_id })] : [], post: [] } };
+      : preset.winget_id ? [newStep('install', { source: 'winget', winget_id: preset.winget_id,
+        winget_arch: /\bx86\b|\b32[- ]?bit\b/i.test(preset.name || '') ? 'x86' : '' })] : [], post: [] } };  // 2.68.6: "(x86)" program -> 32-bit installer
   if (preset.uninstall && isNew) { p.name = `Deinstallation: ${preset.uninstall.name}`; p.description = `Entfernt „${preset.uninstall.name}“ von den Zielcomputern.`; }
   if (preset.winget_id && isNew) p.name = preset.name || preset.winget_id;
   let selKey = 'props'; // always start with name/properties – the steps are on the left and one click away
@@ -4801,6 +4802,9 @@ async function packageDlg(pidOrPkg, preset = {}) {
           field('Aktion', sl(st, 'winget_action', [['install', 'Installieren'], ['upgrade', 'Aktualisieren'], ['uninstall', 'Deinstallieren']])),
           field('Version', inp(st, 'winget_version', { placeholder: 'leer = immer die neueste' })),
           field('Bereich', sl(st, 'winget_scope', [['machine', 'Computer (empfohlen)'], ['', 'Standard des Pakets'], ['user', 'Benutzer']])),
+          // 2.68.6: e.g. the 32-bit .NET Desktop Runtime - same winget ID, other installer
+          st.winget_action === 'uninstall' ? null : field('Architektur', sl(st, 'winget_arch', [['', 'Automatisch (winget wählt)'], ['x64', '64-Bit (x64)'], ['x86', '32-Bit (x86)'], ['arm64', 'ARM64']]),
+            'Für Programme, die es unter derselben winget-ID als 32- und 64-Bit gibt (z. B. .NET Desktop Runtime). Automatisch: winget nimmt die passende für den Computer.'),
           field('Zusätzliche Argumente', inp(st, 'extra_args', { placeholder: 'z. B. --override "/S"' })),
           isOU() || st.winget_action === 'uninstall' ? null : (() => { const w = wcStepField(st); wInp.addEventListener('change', w.draw);
             return field('winget-Cache', w.el, 'Liegt das Programm im winget-Cache, kommt es aus dem Repository (schneller, auch für Computer ohne winget) – automatisch, auch in Zeitplänen und im Kiosk.'); })());
