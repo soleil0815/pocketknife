@@ -546,6 +546,9 @@ MIGRATIONS = [
     ("winget_cache", "remote_sig", "TEXT"),                 # 2.35.3: ETag/date/size of the download URL
     ("winget_cache", "inst_arch", "TEXT"),                  # 2.35.4: architecture of the downloaded installer
     ("winget_cache", "upgrade_args", "TEXT"),               # 2.61.0: manifest "Upgrade" switches - only added when updating (like winget)
+    ("winget_cache", "x86_file", "TEXT"),                   # 2.68.7: 32-bit installer next to the 64-bit one (same ID, e.g. .NET runtime)
+    ("winget_cache", "x86_sha256", "TEXT"),
+    ("winget_cache", "x86_size", "INTEGER"),
     ("winget_releases", "base", "INTEGER DEFAULT 0"),       # 2.36: baseline (first sighting)
     ("software", "excluded", "INTEGER DEFAULT 0"),
     ("scan_profiles", "scanner_types", "TEXT"),

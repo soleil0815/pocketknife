@@ -6991,5 +6991,13 @@
  "\\bx86\\b|\\b32[- ]?bit\\b": null,
  "Automatisch (winget wählt)": "Automatic (winget decides)",
  "Für Programme, die es unter derselben winget-ID als 32- und 64-Bit gibt (z. B. .NET Desktop Runtime). Automatisch: winget nimmt die passende für den Computer.": "For programs offered as 32-bit and 64-bit under the same winget ID (e.g. .NET Desktop Runtime). Automatic: winget takes the one that fits the computer.",
- "ARM64": "ARM64"
+ "ARM64": "ARM64",
+ "Von Microsoft nicht mehr aktualisiert – abgelöst durch {0} ({1}). Eintrag kann entfernt werden; die Programme sind jetzt dieser ID zugeordnet.": "No longer updated by Microsoft – superseded by {0} ({1}). The entry can be removed; the programs are mapped to this ID now.",
+ "abgelöst": "superseded",
+ "\nif ($pkX86Exit -ne 0 -and ($global:PKExit -eq 0 -or $global:PKExit -eq 3010 -or $global:PKExit -eq 1641)) { $global:PKExit = $pkX86Exit }\n": null,
+ "$global:PKExit = $pkX86Exit; return": null,
+ "$global:PKExit = 0; return": null,
+ "Auch der 32-Bit-Installer liegt im Cache – er aktualisiert vorhandene 32-Bit-Installationen": "The 32-bit installer is in the cache too – it updates existing 32-bit installations",
+ "{0}: ungültige 32-Bit-Datei.": "{0}: invalid 32-bit file.",
+ "32-Bit-Installer ebenfalls im Cache: {0} (aktualisiert vorhandene 32-Bit-Installationen)": "32-bit installer in the cache too: {0} (updates existing 32-bit installations)"
 }

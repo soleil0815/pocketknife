@@ -752,7 +752,7 @@ NOT_IN_DIAGNOSTICS = {
     **{k: _NN_CONFIG for k in ("tenants.allow_packages", "tenants.ou_ever", "tenants.allow_scripts", "tenants.collection_ids",
                                "tenants.quota_mb", "update_rules.rule_type", "update_rules.package_id", "update_rules.migrated",
                                "collections.ad_kind", "computers.scan_allowed", "winget_cache.detect_version",
-                               "winget_cache.remote_sig", "winget_cache.inst_arch", "scan_profiles.scanner_types",
+                               "winget_cache.remote_sig", "winget_cache.inst_arch", "winget_cache.x86_sha256", "winget_cache.x86_size", "scan_profiles.scanner_types",
                                "scan_profiles.builtin_key", "packages.conditions", "packages.folder_name", "packages.rescan_profile_id",
                                "packages.ou_edit", "schedules.ou_edit",
                                "kiosk_items.icon_type", "schedules.window")},
@@ -924,6 +924,10 @@ def _inventory_info(since, an):
           "cache_packages_wait_main": v("""SELECT COUNT(*) FROM winget_cache w JOIN packages p ON p.id = w.package_id
                                             WHERE p.steps LIKE '%"wait_main": true%' OR p.steps LIKE '%"wait_main":true%'"""),
           "targets_installer_leftover_ended": v("SELECT COUNT(*) FROM deployment_targets WHERE output LIKE '%Vom Installer gestartet und noch offen%'"),
+          # 2.68.7: cache entries that also hold the 32-bit installer
+          "cache_entries_with_x86": v("SELECT COUNT(*) FROM winget_cache WHERE COALESCE(x86_file, '') != ''"),
+          # 2.68.7: winget IDs for one architecture replaced by their common ID (e.g. ...DesktopRuntime.8.x86)
+          "winget_ids_superseded_arch": len(__import__("app.winget", fromlist=["SUPERSEDED"]).SUPERSEDED),
           # 2.68.6: programs (winget IDs) installed as 32-bit and 64-bit on one computer (e.g. .NET Desktop Runtime)
           "winget_ids_x86_and_x64": v("""SELECT COUNT(DISTINCT lower(winget_id)) FROM (SELECT computer_id, winget_id FROM software
                                          WHERE COALESCE(winget_id, '') != '' AND COALESCE(winget_sure, 1) = 1
@@ -1077,7 +1081,7 @@ Dateien
   update_status.json   Update-Status: Microsoft-Abgleich, Stände je Status, Office-Installationen je Produkt/Kanal/Version
                        leistung.json enthält außerdem: Dauer jeder Seite seit dem Start, Größe der Scan-Ergebnisse je Bereich,
                        Datenbank je Tabelle, Fernsitzungen, Hintergrundaufgaben und tägliche Läufe (mit Fehlern)
-  inventar.json        Scan-Fehler je Bereich, winget-Zuordnung (mit winget-Cache-Einträgen und solchen mit Upgrade-Schaltern bzw. eigenen Schritten bzw. Entfernen einer anderen Installationsart, Programmen, die auf einem Rechner doppelt installiert sind, vom Installer zurückgelassenen und beendeten Programmen, über den Hersteller zugeordneten Programmen, dem letzten Neuabgleich nach einem Update, Programmen mit 32- und 64-Bit-Fassung auf einem Rechner, veralteten Programmen mit einem oder mehreren eigenen Paketen, winget-Zeitplänen mit/ohne eigene Pakete und zurückgesetzten Verläufen), Clients (PowerShell-Version, Sprachmodus, winget, Edition,
+  inventar.json        Scan-Fehler je Bereich, winget-Zuordnung (mit winget-Cache-Einträgen und solchen mit Upgrade-Schaltern bzw. eigenen Schritten bzw. Entfernen einer anderen Installationsart, Programmen, die auf einem Rechner doppelt installiert sind, vom Installer zurückgelassenen und beendeten Programmen, über den Hersteller zugeordneten Programmen, dem letzten Neuabgleich nach einem Update, Programmen mit 32- und 64-Bit-Fassung auf einem Rechner, abgelösten winget-IDs je Architektur, Cache-Einträgen mit 32-Bit-Installer, veralteten Programmen mit einem oder mehreren eigenen Paketen, winget-Zeitplänen mit/ohne eigene Pakete und zurückgesetzten Verläufen), Clients (PowerShell-Version, Sprachmodus, winget, Edition,
                        ESU, Entra/MDM, Virtualisierung, Office Klick-und-Los, Secure Boot, SMB1 … – nur Anzahlen),
                        Gruppenrichtlinien-Verlauf und gpresult seit dem Start (Aufrufe, Fehler, Dauer, Auswertungsqualität),
                        Tools (je Typ, gpupdate-Zeilen ohne Antwort)

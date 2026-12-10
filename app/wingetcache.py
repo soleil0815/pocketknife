@@ -896,6 +896,30 @@ def _other_type_keys(wid, cache_is_msi):
     return sorted(keys)
 
 
+def _x86_companion(e, man, inst, p, ign):
+    """2.68.7: 32-bit installer to cache next to the 64-bit one - only if the manifest offers both under this ID, the
+    inventory shows a 32-bit installation of it somewhere and the installer is a plain file with the catalog checksum.
+    None = not needed."""
+    from . import deploy
+    if ign or p.get("nested") or str(inst.get("Architecture") or "").lower() != "x64":
+        return None
+    rows = db.q("SELECT name FROM software WHERE lower(winget_id)=lower(?) AND COALESCE(winget_sure, 1)=1", (e["winget_id"],))
+    if not any(deploy.name_arch(r["name"]) == "x86" for r in rows):
+        return None
+    try:
+        i86 = choose(man, "x86", e["scope"] or "machine")
+    except CacheError:
+        return None
+    sha = str(i86.get("InstallerSha256") or "").lower()
+    if str(i86.get("Architecture") or "").lower() != "x86" or not re.match(r"^[0-9a-f]{64}$", sha) or not i86.get("InstallerUrl"):
+        return None
+    p86 = plan(man, i86, e["scope"] or "machine")
+    if p86.get("nested") or not p86.get("detect_name") or p86["install_type"] != p["install_type"]:
+        return None
+    return {"file": download_name(man, i86), "url": i86["InstallerUrl"], "sha256": sha, "detect_name": p86["detect_name"],
+            "version": p86["detect_version"] or str(man.get("PackageVersion") or ""), "arguments": p86["arguments"]}
+
+
 def other_type_step(wid, man, p):
     """2.67.3: generated step before the installation - removes an installation of the same program with the other
     installer type (winget keeps the type on an update; the cache has one installer) so that only one stays. MSI:
@@ -957,7 +981,7 @@ if ($removed -eq 0) {{ Write-Output 'Keine Installation einer anderen Art gefund
             "script": script, "success_codes": "0", "ignore_errors": True, "on_error": "continue", "run_as": "inherit"}
 
 
-def _save_package(e, man, p, folder, file):
+def _save_package(e, man, p, folder, file, x86=None):
     from . import deploy, integrity, steps
     name = str(man.get("PackageName") or e["name"] or e["winget_id"])
     step = {"type": "install", "source": "file", "folder": folder, "install_file": file, "install_type": p["install_type"],
@@ -966,6 +990,10 @@ def _save_package(e, man, p, folder, file):
             "title": f"{name} {man.get('PackageVersion')}",
             # 2.68.2: like winget, wait for the installer only - not for the program it opens at the end
             "wait_main": True}
+    if x86:
+        # 2.68.7: an installed 32-bit version is brought up to date in the same step (never installed new)
+        step["x86_also"] = {"file": x86["file"], "detect_name": x86["detect_name"], "version": x86["version"],
+                            "arguments": x86["arguments"]}
     # 2.63.0: own steps before and after the installation (e.g. "uninstall first") are kept on every new version -
     # only the installation step is replaced. With own steps, winget update schedules use this package for all computers.
     pre, post = [], []
@@ -1168,6 +1196,23 @@ def refresh_entry(eid, force=False, user=None):
                     else:
                         file = "installer\\" + p["nested"]
                 changed = _put_text(f"{folder}\\{yml}", manifest_yaml(man, inst)) or changed or heal
+                # 2.68.7: the same ID also as 32-bit (e.g. .NET Desktop Runtime) and installed as 32-bit somewhere -
+                # the 32-bit installer is cached next to it and updates the 32-bit installation too
+                x86 = _x86_companion(e, man, inst, p, ign)
+                if x86:
+                    t86 = f"{folder}\\{x86['file']}"
+                    if remote.repo_stat(t86) != "file" or (force and (remote.repo_sha256(t86) or "").lower() != x86["sha256"]):
+                        tmp86, x86["size"], _g = _download(x86["url"], x86["sha256"], mx)
+                        try:
+                            _put_file(tmp86, folder, x86["file"])
+                        finally:
+                            try:
+                                os.remove(tmp86)
+                            except OSError:
+                                pass
+                        changed = True
+                    elif e["x86_file"] == x86["file"]:
+                        x86["size"] = e["x86_size"]
             finally:
                 if tmp:
                     try:
@@ -1179,7 +1224,7 @@ def refresh_entry(eid, force=False, user=None):
             if not entry(eid):
                 return None
             sfolder, sfile = (f"{folder}\\{file.rsplit(chr(92), 1)[0]}", file.rsplit(chr(92), 1)[1]) if chr(92) in file else (folder, file)
-            pid = _save_package({**e, "name": man.get("PackageName") or e["name"]}, man, p, sfolder, sfile)
+            pid = _save_package({**e, "name": man.get("PackageName") or e["name"]}, man, p, sfolder, sfile, x86)
             if pid is None:
                 # package was deleted from the package list during the download → remove entry and folder too
                 remove(eid, user, package_gone=True)
@@ -1187,7 +1232,7 @@ def refresh_entry(eid, force=False, user=None):
             left = _cleanup_versions(e, vdir, pid)
             if not _runtime_busy(e["winget_id"]):
                 before = len(_list_dir(folder))
-                _tidy(folder, {orig.lower(), yml.lower(), "installer"}, pid)
+                _tidy(folder, {orig.lower(), yml.lower(), "installer"} | ({x86["file"].lower()} if x86 else set()), pid)
                 changed = changed or len(_list_dir(folder)) != before
             if changed:
                 # 2.55.1: POCKET KNIFE itself put these files there (original checked against the catalog checksum, ZIP
@@ -1198,14 +1243,18 @@ def refresh_entry(eid, force=False, user=None):
                     msg.append("Bruch behoben: Dateien aus dem geprüften Original wiederhergestellt und bestätigt")
             if left:
                 msg.append("alte Version wird noch verwendet, wird beim nächsten Lauf gelöscht: " + ", ".join(left))
+            if x86:
+                msg.append(f"32-Bit-Installer ebenfalls im Cache: {x86['file']} (aktualisiert vorhandene 32-Bit-Installationen)")
             msg += p["hints"]
             msg.insert(0, f"Installer wie bei winget: {orig} (vom Hersteller: {urllib.parse.urlsplit(url).netloc})")
             db.ex("""UPDATE winget_cache SET status='ok', message=?, name=?, version=?, detect_version=?, folder=?, file=?,
                      size=?, sha256=?, installer_type=?, min_os=?, package_id=?, checked_at=?, remote_sig=?, inst_arch=?,
-                     upgrade_args=?, updated_at=CASE WHEN COALESCE(version, '') = ? THEN updated_at ELSE ? END WHERE id=?""",
+                     upgrade_args=?, x86_file=?, x86_sha256=?, x86_size=?,
+                     updated_at=CASE WHEN COALESCE(version, '') = ? THEN updated_at ELSE ? END WHERE id=?""",
                   ("; ".join(msg) or None, man.get("PackageName") or e["name"], ver, p["detect_version"] or ver, folder, file,
                    size, sha, p["type"], p["min_os"] or None, pid, now, sig if ign else None,
-                   str(inst.get("Architecture") or e["arch"] or "x64").lower(), p["upgrade_args"] or None, ver, now, eid))
+                   str(inst.get("Architecture") or e["arch"] or "x64").lower(), p["upgrade_args"] or None,
+                   x86["file"] if x86 else None, x86["sha256"] if x86 else None, x86.get("size") if x86 else None, ver, now, eid))
             if not exists or (e["version"] != ver):
                 pklog.info("winget", f"winget-Cache: {e['winget_id']} {ver} geladen ({(size or 0) // 1048576} MB, {p['type']}) – "
                                      f"Paket „{man.get('PackageName') or e['winget_id']}“ (winget-Cache) aktualisiert.", user=user)
@@ -1343,7 +1392,10 @@ def _arch_ok(c, sw_rows, arch):
     osa = str(c.get("os_arch") or "").lower()
     if "32" in osa and "64" not in osa and arch not in ("x86", "neutral"):
         return False
-    archs = {str(r.get("arch") or "").lower() for r in sw_rows if r.get("arch")}
+    from . import deploy
+    # 2.68.7: "(x86)"/"(x64)" in the name first - the .NET runtime bundles of both architectures are registered as 32-bit
+    archs = {(deploy.name_arch(r.get("name")) or str(r.get("arch") or "")).lower() for r in sw_rows
+             if deploy.name_arch(r.get("name")) or r.get("arch")}
     if archs and arch != "neutral" and arch not in archs and not (arch == "x64" and archs <= {"x64", "amd64"}):
         return False
     scopes = {str(r.get("scope") or "").lower() for r in sw_rows}
@@ -1362,6 +1414,11 @@ def _newer(e, sw_rows):
         if util.vcmp(v, have) > 0:
             have = v
     cv = e.get("detect_version") or e.get("version") or ""  # display version (as in the inventory), otherwise package version
+    if e.get("x86_file"):
+        # 2.68.7: the 32-bit installation counts on its own (the cache also holds its installer)
+        from . import deploy
+        if any(deploy.name_arch(r.get("name")) == "x86" and r.get("version") and util.vcmp(cv, str(r["version"])) > 0 for r in sw_rows):
+            return True
     return util.vcmp(cv, have) > 0
 
 
@@ -1385,7 +1442,7 @@ def split(wid, ids):
         e = None
     sw = {}
     if e:
-        for r in db.q(f"""SELECT computer_id, version, arch, scope FROM software
+        for r in db.q(f"""SELECT computer_id, name, version, arch, scope FROM software
                           WHERE lower(winget_id) = ? AND computer_id IN ({q})""", (str(wid).lower(), *ids)):
             sw.setdefault(r["computer_id"], []).append(r)
     wg, cache, skip = [], [], []
@@ -1454,7 +1511,7 @@ def step_for(st, c, pkg=None):
         return None  # 2.68.6: a different architecture chosen in the step (e.g. x86) - the cache holds another installer
     if st.get("winget_version") and str(st["winget_version"]) != str(e["version"]):
         return None  # a specific other version is requested – the cache only has the current one
-    sw = db.q("SELECT version, arch, scope FROM software WHERE computer_id=? AND lower(winget_id)=?",
+    sw = db.q("SELECT name, version, arch, scope FROM software WHERE computer_id=? AND lower(winget_id)=?",
               ((c or {}).get("id"), str(e["winget_id"]).lower()))
     if act == "upgrade" and not sw:
         return None  # "Aktualisieren" does not install anything new (like winget upgrade) – not installed: winget decides
