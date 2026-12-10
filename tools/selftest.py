@@ -14073,7 +14073,12 @@ def _():
             raise AssertionError("path accepted")
         except ValueError:
             pass
-        body = steps.body_for({**st, "detect_name": "Test Runtime - * (x64)", "detect_version": "8.0.34.36622"}, {})
+        assert "32-Bit-Fassung" in steps.body_for({**st, "detect_name": "Test Runtime - * (x64)", "detect_version": "8.0.34.36622"}, {})
+        # the script itself (the same _custom_body that body_for uses for install steps)
+        body = deploy._custom_body({"install_type": "exe", "install_file": "rt-x64.exe", "arguments": "/quiet", "wait_main": True,
+                                    "detect_name": "Test Runtime - * (x64)", "version": "8.0.34.36622",
+                                    "x86_also": {"file": "Test Runtime 8_8.0.34_Machine_X86_burn.exe", "detect_name": "Test Runtime - * (x86)",
+                                                 "version": "8.0.34.36622", "arguments": "/quiet /norestart"}})
         assert body.index("32-Bit-Fassung") < body.index("Bereits installiert") and "$global:PKExit = $pkX86Exit; return" in body
         assert body.rstrip().endswith("{ $global:PKExit = $pkX86Exit }") and "PK-Run $f86 '/quiet" in body
         assert "32-Bit-Fassung" not in steps.body_for({k: v for k, v in st.items() if k != "x86_also"}, {})
