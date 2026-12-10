@@ -1233,6 +1233,7 @@ Many programs survive an update while they are open – some do not: the install
 | Check again after (min.) | 30 (5–1440) |
 | Notice after (days) | 7 |
 | Exceptions | `Google.Chrome*`, `Microsoft.Edge*`, `Brave.Brave*` – winget IDs (with `*`) that can be updated while they are open (they bring their own update mechanism; the new version applies after the next program start). They are updated right away. |
+| Background processes | `AdobeCollabSync.exe`, `AdobeARM.exe`, `AdobeARMHelper.exe`, `*Updater.exe`, `*Update.exe`, `jusched.exe` – process names (with `*`) of helpers that run without the program window being open (from 2.68.11). They do not count as "open" – e.g. `AdobeCollabSync.exe` also runs while Adobe Reader is closed and kept postponing the update. Process names entered in the package always count. |
 
 **Switching it off for a case:** in the schedule under options **Program open** (untick), in the package **install even while in use**.
 

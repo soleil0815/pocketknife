@@ -1233,6 +1233,7 @@ Viele Programme überstehen ein Update, während sie geöffnet sind – manche n
 | Erneut prüfen nach (Min.) | 30 (5–1440) |
 | Hinweis nach (Tagen) | 7 |
 | Ausnahmen | `Google.Chrome*`, `Microsoft.Edge*`, `Brave.Brave*` – winget-IDs (mit `*`), die ein Update vertragen, während sie geöffnet sind (sie bringen ihr eigenes Update-Verfahren mit; die neue Version gilt nach dem nächsten Programmstart). Diese werden sofort aktualisiert. |
+| Hintergrund-Prozesse | `AdobeCollabSync.exe`, `AdobeARM.exe`, `AdobeARMHelper.exe`, `*Updater.exe`, `*Update.exe`, `jusched.exe` – Prozessnamen (mit `*`) von Helfern, die ohne geöffnetes Programmfenster laufen (ab 2.68.11). Sie zählen nicht als „geöffnet“ – z. B. läuft `AdobeCollabSync.exe` auch bei geschlossenem Adobe Reader und hat das Update sonst immer wieder zurückgestellt. Im Paket eingetragene Prozessnamen zählen immer. |
 
 **Abschalten im Einzelfall:** im Zeitplan unter Optionen **Programm geöffnet** (Haken weg), im Paket **auch während der Benutzung installieren**.
 

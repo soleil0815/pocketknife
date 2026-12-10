@@ -7004,5 +7004,10 @@
  " ist ebenfalls installiert und veraltet - wird aktualisiert:": " is installed as well and outdated - updating:",
  "32-Bit-Fassung (x86)": "32-bit installation (x86)",
  "64-Bit-Fassung (x64)": "64-bit installation (x64)",
- ": die veraltete Installation ist nicht mehr vorhanden - bereits aktualisiert.": ": the outdated installation is gone - already updated."
+ ": die veraltete Installation ist nicht mehr vorhanden - bereits aktualisiert.": ": the outdated installation is gone - already updated.",
+ "AdobeCollabSync.exe\nAdobeARM.exe\nAdobeARMHelper.exe\n*Updater.exe\n*Update.exe\njusched.exe": null,
+ "Hintergrund-Prozesse der Updatesperre: höchstens 200 Einträge.": "Background processes of the update lock: at most 200 entries.",
+ "Hintergrund-Prozesse der Updatesperre: „{0}“ ist kein Prozessname (Platzhalter * erlaubt).": "Background processes of the update lock: “{0}” is not a process name (wildcard * allowed).",
+ "Hintergrund-Prozesse": "Background processes",
+ "Prozessnamen (Platzhalter * erlaubt), einer je Zeile: Helfer, die ohne geöffnetes Programmfenster laufen – sie zählen nicht als „geöffnet“. Ab Werk Adobe-Sync/-Updater (AdobeCollabSync.exe läuft auch bei geschlossenem Reader), *Updater.exe, *Update.exe und der Java-Updater. Im Paket eingetragene Prozessnamen zählen immer.": "Process names (wildcard * allowed), one per line: helpers that run without the program window being open – they do not count as “open”. Preset: Adobe sync/updater (AdobeCollabSync.exe also runs while Reader is closed), *Updater.exe, *Update.exe and the Java updater. Process names entered in the package always count."
 }

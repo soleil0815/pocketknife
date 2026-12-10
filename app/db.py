@@ -305,6 +305,8 @@ DEFAULT_SETTINGS = {
     # 2.56.0: update lock - schedules do not install while the program is open in a user session (inuse.py)
     "inuse_enabled": 1, "inuse_retry_minutes": 30, "inuse_warn_days": 7,
     "inuse_exempt": "Google.Chrome*\nMicrosoft.Edge*\nBrave.Brave*",
+    # 2.68.11: background helpers of a program that run without its window - they do not count as "open"
+    "inuse_background": "AdobeCollabSync.exe\nAdobeARM.exe\nAdobeARMHelper.exe\n*Updater.exe\n*Update.exe\njusched.exe",
     # 2.58.1: footer of the labels for everyone (e.g. company and IT phone) - prefilled in the print dialog
     "label_footer": "",
     "label_size": "62x29",   # 2.62.0: one size for all labels (labels.SIZES or "W×H" in mm)
