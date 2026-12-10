@@ -14170,6 +14170,52 @@ def _():
             db.ex("DELETE FROM software WHERE computer_id=?", (c_,))
             db.ex("DELETE FROM computers WHERE id=?", (c_,))
 
+@test("2.68.9 detection 'already installed': runtimes 6/7/8/9/10 side by side - the runtime 8 package must not take runtime 9 (or a hidden entry with an internal version) for itself; visible entries, same major version, newest")
+def _():
+    import re
+    from app import deploy, pslint
+    det = deploy._detect({"detect_name": "Microsoft Windows Desktop Runtime - * (x64)", "version": "8.0.34.36622"})
+    assert pslint.check(det) == [] and "-ErrorAction Stop" not in det and not re.search(r"(?m)^\s*exit\b", det) and "[Math]" not in det
+    xa = deploy.x86_cache_ps({"file": "rt-x86.exe", "detect_name": "Microsoft Windows Desktop Runtime - * (x86)", "version": "8.0.34.36622"}, "exe")
+    assert "PK-PickInstalled" in xa and pslint.check(xa) == []
+    pw = os.environ.get("PK_PWSH")
+    if not (pw and os.path.exists(pw)):
+        return
+    import subprocess
+    import tempfile
+
+    def run(entries, script):
+        mock = ("function Get-ItemProperty { $r = @(); " + "".join(
+            f"$r += New-Object PSObject -Property @{{ DisplayName = '{n}'; DisplayVersion = '{v}'; SystemComponent = {sc} }}; "
+            for n, v, sc in entries) + "return $r }\nfunction Test-Path { return $true }\n"
+            "function PK-Run { Write-Output ('PKRUN ' + $args[0]); $global:PKExit = 0 }\n$PKDir = '/d'\n")
+        with tempfile.TemporaryDirectory() as d:
+            f = os.path.join(d, "x.ps1")
+            with open(f, "w", encoding="utf-8-sig") as fh:
+                fh.write(mock + "& {\n" + script + "\nWrite-Output 'WOULD-INSTALL'\n}\n")
+            r = subprocess.run([pw, "-NoProfile", "-NonInteractive", "-Command",
+                                f"$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'; & '{f}'"],
+                               capture_output=True, text=True, timeout=60)
+        return r.stdout + r.stderr
+    smarty = [("Microsoft Windows Desktop Runtime - 9.0.23 (x64)", "72.92.61674", 1),  # hidden part of runtime 9
+              ("Microsoft Windows Desktop Runtime - 9.0.23 (x64)", "9.0.23.36622", "$null"),
+              ("Microsoft Windows Desktop Runtime - 6.0.36 (x64)", "6.0.36.34217", "$null"),
+              ("Microsoft Windows Desktop Runtime - 8.0.25 (x64)", "8.0.25.35812", "$null"),
+              ("Microsoft Windows Desktop Runtime - 7.0.20 (x64)", "7.0.20.33720", "$null")]
+    out = run(smarty, det)
+    assert "Bereits installiert" not in out and "WOULD-INSTALL" in out, out  # before: "Bereits installiert: ... 9.0.23 (x64) 72.92.61674"
+    out = run(smarty + [("Microsoft Windows Desktop Runtime - 8.0.34 (x64)", "8.0.34.36622", "$null")], det)
+    assert "Bereits installiert: Microsoft Windows Desktop Runtime - 8.0.34 (x64) 8.0.34.36622" in out and "WOULD-INSTALL" not in out, out
+    out = run([("Tool", "12.1", "$null")], deploy._detect({"detect_name": "Tool", "version": "11.0"}))
+    assert "Bereits installiert: Tool 12.1" in out, out  # another major version only: compared as before (newer -> skipped)
+    out = run([("Tool", "abc", "$null")], deploy._detect({"detect_name": "Tool", "version": "1.0"}))
+    assert "WOULD-INSTALL" in out and "Exception" not in out, out
+    # the 32-bit block: runtime 8 (x86) 8.0.25 next to runtime 9 (x86) -> updated
+    smarty86 = [("Microsoft Windows Desktop Runtime - 9.0.23 (x86)", "9.0.23.36622", "$null"),
+                ("Microsoft Windows Desktop Runtime - 8.0.25 (x86)", "8.0.25.35812", "$null")]
+    out = run(smarty86, xa)
+    assert "PKRUN" in out and "8.0.25" in out, out
+
 
 
 def main():

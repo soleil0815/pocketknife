@@ -617,13 +617,40 @@ if ($null -ne $wg) {{
 """
 
 
+PICK_PS = """
+function PK-PickInstalled($Found, [string]$Need) {
+  # 2.68.9: of the uninstall entries matching the name, the one to compare with: visible entries first (hidden
+  # SystemComponent entries carry internal versions, e.g. 72.92.61674), then the same major version as wanted
+  # (runtime 8 must not be taken for runtime 9 installed next to it), the newest of them
+  $c = @($Found)
+  $vis = @($c | Where-Object { "" + $_.SystemComponent -ne "1" })
+  if ($vis.Count -gt 0) { $c = $vis }
+  if ($Need) {
+    $maj = ($Need -split '[.]')[0]
+    $same = @($c | Where-Object { (("" + $_.DisplayVersion) -split '[.]')[0] -eq $maj })
+    if ($same.Count -gt 0) { $c = $same }
+  }
+  $best = $null
+  foreach ($x in $c) {
+    if ($null -eq $best) { $best = $x }
+    else {
+      $vx = ("" + $x.DisplayVersion) -as [version]
+      $vb = ("" + $best.DisplayVersion) -as [version]
+      if ($null -ne $vx -and ($null -eq $vb -or $vx -gt $vb)) { $best = $x }
+    }
+  }
+  return $best
+}
+"""
+
+
 def _detect(p):
     name = (p.get("detect_name") or "").strip()
     if not name:
         return ""
-    return f"""
-$pkDet = @(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' -ErrorAction SilentlyContinue |
-  Where-Object {{ $_.DisplayName -like {util.psq(name)} }})[0]
+    return PICK_PS + f"""
+$pkDet = PK-PickInstalled @(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' -ErrorAction SilentlyContinue |
+  Where-Object {{ $_.DisplayName -like {util.psq(name)} }}) {util.psq(p.get('version') or '')}
 if ($pkDet) {{
   $need = {util.psq(p.get('version') or '')}
   $have = "" + $pkDet.DisplayVersion
@@ -640,10 +667,10 @@ def x86_cache_ps(xa, it):
     one, so it also happens when that one is current; its exit code is kept in $pkX86Exit."""
     f86, a86 = util.psq(xa["file"]), util.psq(xa.get("arguments") or "")
     run = (f"PK-Run 'msiexec.exe' (('/i \"' + $f86 + '\" /qn /norestart ' + {a86}).Trim())" if it == "msi" else f"PK-Run $f86 {a86}")
-    return f"""
+    return PICK_PS + f"""
 $pkX86Exit = 0
-$pkX86 = @(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' -ErrorAction SilentlyContinue |
-  Where-Object {{ $_.DisplayName -like {util.psq(xa['detect_name'])} }})
+$pkX86 = @(PK-PickInstalled @(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' -ErrorAction SilentlyContinue |
+  Where-Object {{ $_.DisplayName -like {util.psq(xa['detect_name'])} }}) {util.psq(xa.get('version') or '')} | Where-Object {{ $null -ne $_ }})
 if ($pkX86.Count -gt 0) {{
   $pkXNeed = {util.psq(xa.get('version') or '')}
   $pkXHave = '' + $pkX86[0].DisplayVersion

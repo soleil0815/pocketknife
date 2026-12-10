@@ -2,6 +2,12 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.68.9 (10.12.2026)
+- **Fixed: "already installed" took another program version for the package's one:** the check before an installation (detect name, e.g. "Microsoft Windows Desktop Runtime - * (x64)") used the first matching uninstall entry. With runtimes 6, 7, 8, 9 and 10 side by side the runtime 8 package from the winget cache found a hidden part of runtime 9 (internal version 72.92.61674) and reported "Bereits installiert", while runtime 8.0.25 stayed outdated. Now visible entries count first (hidden SystemComponent entries only when nothing else matches), then those with the same major version as wanted, and of them the newest. Same for the 32-bit update from the cache. Applies to all existing packages at once; no exception for odd version strings
+- **Diagnostic package:** number of targets skipped as "already installed"
+- Help (de/en)
+- **Self-test:** the uninstall entries of the computer in question (6/7/8/9 side by side, hidden 9 part) in pwsh under Constrained Language: runtime 8 is installed; with 8.0.34 present it is skipped; another major version alone compared as before; odd version strings; 32-bit block
+
 ## pocketknife-2.68.8 (10.12.2026)
 - **32-bit and 64-bit under one winget ID - also the 64-bit one is caught up:** winget upgrade looks at only one of the two installations, and that can be the 32-bit one (runtime 10: x86 10.0.16 current, x64 10.0.15 old -> "No available upgrade found", the x64 stayed old and no 32-bit block ran). Every winget update of such an ID now checks both architectures: an outdated 64-bit installation next to a 32-bit one is installed afterwards with `--architecture x64 --force`, x64 before x86. If the old installation is already gone, the output says so instead of staying silent. Deployments from 2.68.6/2.68.7 keep working
 - **winget cache:** "newer than installed" counts the installations of the cache's architecture (the newer 32-bit runtime no longer hides an old 64-bit one); an old 32-bit installation still counts when the cache holds its installer
