@@ -2,6 +2,13 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.68.8 (10.12.2026)
+- **32-bit and 64-bit under one winget ID - also the 64-bit one is caught up:** winget upgrade looks at only one of the two installations, and that can be the 32-bit one (runtime 10: x86 10.0.16 current, x64 10.0.15 old -> "No available upgrade found", the x64 stayed old and no 32-bit block ran). Every winget update of such an ID now checks both architectures: an outdated 64-bit installation next to a 32-bit one is installed afterwards with `--architecture x64 --force`, x64 before x86. If the old installation is already gone, the output says so instead of staying silent. Deployments from 2.68.6/2.68.7 keep working
+- **winget cache:** "newer than installed" counts the installations of the cache's architecture (the newer 32-bit runtime no longer hides an old 64-bit one); an old 32-bit installation still counts when the cache holds its installer
+- **Diagnostic package:** "installed twice" counts per architecture like the cleanup (the x86 + x64 runtime was counted as a duplicate)
+- Help (de/en)
+- **Self-test:** x64 keys next to x86, order x64/x86, no duplicate, old deployment format, message when already gone, cache "newer" per architecture, diagnostic count per architecture
+
 ## pocketknife-2.68.7 (10.12.2026)
 - **Stopped winget IDs for one architecture:** the .NET Desktop Runtime 8 has separate IDs `…DesktopRuntime.8.x86`/`.x64` that stopped at 8.0.25, while the common ID `…DesktopRuntime.8` goes on (8.0.34). 32-bit runtimes were mapped to the stopped ID and the winget cache held 8.0.25. An ID "<common ID>.x86/.x64/.arm64" whose common ID is newer now counts as superseded: the programs are mapped to the common ID (at the next matching - after the update automatically). IDs as new as the common one (runtime 6/7) stay
 - **32-bit installation alone:** the 32-bit update (2.68.6) now also runs on computers without the 64-bit installation when the uninstall key carries the version (GUID); if winget upgrade already did it, the key is gone and nothing more happens

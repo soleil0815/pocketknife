@@ -13912,8 +13912,8 @@ def _():
         assert deploy.duplicate_keys(wid) == {}
         assert deploy.x86_keys(wid) == ["{AAAAAAAA-0000-0000-0000-000000000086}"]
         p = deploy.adhoc_winget(wid)
-        assert p["x86_keys"] == ["{AAAAAAAA-0000-0000-0000-000000000086}"] and "dedupe_keys" not in p
-        assert "x86_keys" not in deploy.adhoc_winget(wid, "uninstall")
+        assert p["arch_keys"] == {"x86": ["{AAAAAAAA-0000-0000-0000-000000000086}"]} and "dedupe_keys" not in p  # 2.68.8: per architecture
+        assert "arch_keys" not in deploy.adhoc_winget(wid, "uninstall")
         body = deploy._winget_body(p)
         assert f"install --id {wid}" in body and "--architecture x86 --force" in body and "32-Bit-Fassung" in body
         assert body.index("32-Bit-Fassung") > body.index("$pkA =")
@@ -13933,7 +13933,7 @@ def _():
         dids.append(did)
         snap = json.loads(db.val("SELECT package_json FROM deployments WHERE id=?", (did,)))
         st = [x for _k, x in steps.iter_steps(steps.normalize(snap))][0]
-        assert st.get("x86_keys") and isinstance(st.get("dedupe_keys"), dict) and "32-Bit-Fassung" in steps.body_for(st, snap)
+        assert st.get("arch_keys") and isinstance(st.get("dedupe_keys"), dict) and "32-Bit-Fassung" in steps.body_for(st, snap)
         # the architecture can also be chosen in a winget step (package "Paket aus winget anlegen" for an "(x86)" program)
         ws = {"type": "install", "source": "winget", "winget_id": wid, "winget_action": "install", "conditions": {}}
         assert steps.clean_step({**ws, "winget_arch": "x86"})["winget_arch"] == "x86"
@@ -14116,6 +14116,55 @@ def _():
             assert "PKRUN" not in out and "EXIT 0" in out, out
             out = run("8.0.34.36622", 0, "8.0.25.1")  # 32-bit current, 64-bit old: only the 64-bit one
             assert out.count("PKRUN") == 1 and "rt-x64.exe" in out and "EXIT 0" in out, out
+    finally:
+        for c_ in made_c:
+            db.ex("DELETE FROM software WHERE computer_id=?", (c_,))
+            db.ex("DELETE FROM computers WHERE id=?", (c_,))
+
+@test("2.68.8 32-bit and 64-bit under one winget ID: winget may look at the 32-bit one (runtime 10: x86 10.0.16 current, x64 10.0.15 old -> no applicable update) - the old 64-bit one is installed afterwards with --architecture x64; the cache counts per architecture")
+def _():
+    import inspect
+    import re
+    from app import deploy, pslint, wingetcache as wc
+    made_c = []
+    wid = "Test.Rt2688"
+    try:
+        cid = db.ex("INSERT INTO computers(name, created_at) VALUES('PC-2688', ?)", (util.now(),))
+        made_c.append(cid)
+        ins = "INSERT INTO software(computer_id, name, version, product_code, winget_id, winget_sure, outdated, arch) VALUES(?, ?, ?, ?, ?, 1, ?, 'x86')"
+        db.ex(ins, (cid, "Microsoft Windows Desktop Runtime 10.0.15 (x64)", "10.0.15.50000", "{FFFFFFFF-0000-0000-0000-000000000064}", wid, 1))
+        db.ex(ins, (cid, "Microsoft Windows Desktop Runtime 10.0.16 (x86)", "10.0.16.50000", "{FFFFFFFF-0000-0000-0000-000000000086}", wid, 0))
+        assert deploy.arch_keys(wid) == {"x64": ["{FFFFFFFF-0000-0000-0000-000000000064}"]}
+        p = deploy.adhoc_winget(wid)
+        body = deploy._winget_body(p)
+        assert "--architecture x64 --force" in body and "64-Bit-Fassung (x64) ist ebenfalls installiert und veraltet" in body
+        assert "--architecture x86" not in body and "dedupe_keys" not in p, "x86 and x64 are no duplicates"
+        # both old: x64 first, then x86
+        db.ex("UPDATE software SET outdated=1 WHERE computer_id=?", (cid,))
+        body = deploy._winget_body(deploy.adhoc_winget(wid))
+        assert body.index("--architecture x64 --force") < body.index("--architecture x86 --force")
+        # a deployment from 2.68.6/2.68.7 (x86_keys) still works
+        old = {k: v for k, v in deploy.adhoc_winget(wid).items() if k != "arch_keys"}
+        assert "--architecture x86 --force" in deploy._winget_body({**old, "x86_keys": ["{K}"]})
+        xs = deploy.x86_ps(["{K}"], "upgrade --id X --exact", "x64")
+        assert pslint.check(xs) == [] and "bereits aktualisiert" in xs and not re.search(r"(?m)^\s*exit\b", xs)
+        # winget cache (x64 installer): the old x64 installation counts although the x86 one is newer
+        sw = [{"name": "Microsoft Windows Desktop Runtime 10.0.15 (x64)", "version": "10.0.15.50000"},
+              {"name": "Microsoft Windows Desktop Runtime 10.0.16 (x86)", "version": "10.0.16.50000"}]
+        e = {"inst_arch": "x64", "arch": "x64", "version": "10.0.16", "detect_version": "10.0.16.50000"}
+        assert wc._newer(e, sw) is True
+        assert wc._newer(e, [{**sw[0], "version": "10.0.16.50000"}, sw[1]]) is False
+        assert wc._newer({**e, "x86_file": "x.exe"}, [{**sw[0], "version": "10.0.16.50000"}, {**sw[1], "version": "10.0.15.50000"}]) is True
+        assert wc._newer({"arch": "x64", "version": "2.0"}, [{"name": "Tool", "version": "1.0"}]) is True  # names without architecture: as before
+        # diagnostic package: x86 + x64 on one computer are not "installed twice"
+        from app import diagnostics
+        src = inspect.getsource(diagnostics)
+        q = src[src.index('"winget_ids_installed_twice"'):][:900]
+        assert "WHEN lower(name) LIKE '%x86%' THEN 'x86'" in q
+        sql = q[q.index('"""') + 3:q.index('"""', q.index('"""') + 3)]
+        before = db.val(sql)
+        db.ex("UPDATE software SET product_code='{FFFFFFFF-0000-0000-0000-000000000065}' WHERE computer_id=? AND name LIKE '%x86%'", (cid,))
+        assert db.val(sql) == before
     finally:
         for c_ in made_c:
             db.ex("DELETE FROM software WHERE computer_id=?", (c_,))
