@@ -1405,7 +1405,16 @@ def _arch_ok(c, sw_rows, arch):
 
 
 def _newer(e, sw_rows):
-    """Is the version in the cache newer than the installed one? (otherwise nothing to do – no idle runs)"""
+    """Is the version in the cache newer than the installed one? (otherwise nothing to do – no idle runs)
+    2.68.8: with "(x86)"/"(x64)" in the names only the installations of the cache's architecture count here
+    (runtime 10: x86 10.0.16 must not hide the old x64 10.0.15)."""
+    from . import deploy
+    arch = str(e.get("inst_arch") or e.get("arch") or "").lower()
+    same = [r for r in sw_rows if deploy.name_arch(r.get("name")) == arch] if arch else []
+    if same and any(deploy.name_arch(r.get("name")) not in (None, arch) for r in sw_rows):
+        sw_rows_all, sw_rows = sw_rows, same
+    else:
+        sw_rows_all = sw_rows
     inst = [str(r.get("version") or "") for r in sw_rows if r.get("version")]
     if not inst:
         return True
@@ -1416,8 +1425,7 @@ def _newer(e, sw_rows):
     cv = e.get("detect_version") or e.get("version") or ""  # display version (as in the inventory), otherwise package version
     if e.get("x86_file"):
         # 2.68.7: the 32-bit installation counts on its own (the cache also holds its installer)
-        from . import deploy
-        if any(deploy.name_arch(r.get("name")) == "x86" and r.get("version") and util.vcmp(cv, str(r["version"])) > 0 for r in sw_rows):
+        if any(deploy.name_arch(r.get("name")) == "x86" and r.get("version") and util.vcmp(cv, str(r["version"])) > 0 for r in sw_rows_all):
             return True
     return util.vcmp(cv, have) > 0
 

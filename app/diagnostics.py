@@ -938,7 +938,10 @@ def _inventory_info(since, an):
           "winget_ids_installed_twice": v("""SELECT COUNT(DISTINCT lower(winget_id)) FROM (SELECT computer_id, winget_id FROM software
                                               WHERE COALESCE(winget_id, '') != '' AND COALESCE(winget_sure, 1) = 1
                                                 AND COALESCE(product_code, '') != '' AND COALESCE(hive, '') != 'MSIX'
-                                              GROUP BY computer_id, lower(winget_id) HAVING COUNT(DISTINCT product_code) > 1)"""),
+                                              GROUP BY computer_id, lower(winget_id),
+                                                       -- 2.68.8: per architecture like the cleanup (x86 + x64 are no duplicate)
+                                                       CASE WHEN lower(name) LIKE '%x86%' THEN 'x86' WHEN lower(name) LIKE '%x64%' THEN 'x64' ELSE '' END
+                                              HAVING COUNT(DISTINCT product_code) > 1)"""),
           # 2.61.0: cache entries whose manifest has "Upgrade" switches (only used when updating, like winget)
           "cache_entries": v("SELECT COUNT(*) FROM winget_cache"),
           "cache_with_upgrade_switches": v("SELECT COUNT(*) FROM winget_cache WHERE COALESCE(upgrade_args, '') != ''"),

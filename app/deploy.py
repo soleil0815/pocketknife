@@ -263,6 +263,28 @@ def duplicate_keys(wid):
     return {a: sorted(v)[:40] for a, v in sorted(out.items()) if len(v) > 1}
 
 
+def arch_keys(wid):
+    """2.68.8: like x86_keys, for both architectures: winget upgrade only looks at one of the two installations under
+    the ID - that may also be the 32-bit one (runtime 10: x86 10.0.16 current, x64 10.0.15 old -> "no applicable
+    update"). An outdated 64-bit installation next to a 32-bit one is installed afterwards with --architecture x64.
+    {"x64": [...], "x86": [...]} - only architectures with keys."""
+    out = {}
+    xk = x86_keys(wid)
+    if xk:
+        out["x86"] = xk
+    per: dict = {}
+    for r in _winget_rows(wid):
+        per.setdefault(r["computer_id"], []).append(r)
+    k64: set = set()
+    for rows in per.values():
+        if any(name_arch(r["name"]) == "x86" for r in rows):
+            k64.update(str(r["product_code"]).strip() for r in rows if name_arch(r["name"]) == "x64" and r["outdated"])
+    k64 = {k for k in k64 if _KEY_OK.fullmatch(k)}
+    if k64:
+        out["x64"] = sorted(k64)[:40]
+    return out
+
+
 def x86_keys(wid):
     """2.68.6: uninstall keys of outdated 32-bit installations on computers that also have the 64-bit one under the
     same winget ID (.NET Desktop Runtime x86 + x64): winget upgrade only sees the 64-bit one ("no applicable update"),
@@ -292,9 +314,9 @@ def adhoc_winget(wid, action="upgrade", scope=None):
         dk = duplicate_keys(wid)
         if dk:
             p["dedupe_keys"] = dk  # 2.68.0: afterwards only the newest installation stays (2.68.6: per architecture)
-        xk = x86_keys(wid)
-        if xk:
-            p["x86_keys"] = xk  # 2.68.6: the 32-bit installation is brought up to date as well
+        ak = arch_keys(wid)
+        if ak:
+            p["arch_keys"] = ak  # 2.68.6/2.68.8: the installation of the other architecture is brought up to date as well
     validate_package(p)
     return p
 
@@ -487,8 +509,12 @@ if ($global:PKExit -eq -1978335189) {
   elseif ($pkT -match 'does not apply to your system|nicht f\\S{1,2}r Ihr System') { $global:PKExit = 9012 }
 }
 """
-    if act and p.get("x86_keys"):
-        body += x86_ps(p["x86_keys"], argline)
+    ak = dict(p.get("arch_keys") or {})
+    if p.get("x86_keys") and "x86" not in ak:
+        ak["x86"] = p["x86_keys"]  # deployments before 2.68.8
+    for arch in ("x64", "x86"):
+        if act and ak.get(arch):
+            body += x86_ps(ak[arch], argline, arch)
     if act and p.get("dedupe_keys"):
         dk = p["dedupe_keys"]
         for arch, keys in (sorted(dk.items()) if isinstance(dk, dict) else [("", dk)]):  # list: before 2.68.6
@@ -497,12 +523,14 @@ if ($global:PKExit -eq -1978335189) {
     return _winget_find() + body
 
 
-def x86_ps(keys, argline):
-    """2.68.6: 32-bit and 64-bit installed under one winget ID (.NET Desktop Runtime): winget upgrade only sees the
-    64-bit one. If an outdated 32-bit installation (keys from the inventory) is still there, winget installs the
-    current 32-bit version (install --architecture x86 --force - the runtime replaces its older patch version).
-    Its failure counts when the update itself was fine."""
-    line = re.sub(r"\s--architecture\s+\S+", "", re.sub(r"^upgrade ", "install ", argline)) + " --architecture x86 --force"
+def x86_ps(keys, argline, arch="x86"):
+    """2.68.6: 32-bit and 64-bit installed under one winget ID (.NET Desktop Runtime): winget upgrade only looks at one
+    of them. If an outdated installation of this architecture (keys from the inventory) is still there, winget
+    installs the current version of it (install --architecture <arch> --force - the runtime replaces its older patch
+    version). Its failure counts when the update itself was fine. 2.68.8: for x64 as well; says so when it is current."""
+    arch = "x64" if arch == "x64" else "x86"
+    label = "64-Bit-Fassung (x64)" if arch == "x64" else "32-Bit-Fassung (x86)"
+    line = re.sub(r"\s--architecture\s+\S+", "", re.sub(r"^upgrade ", "install ", argline)) + f" --architecture {arch} --force"
     return f"""
 if ($null -ne $wg) {{
   $pkMainExit = $global:PKExit
@@ -513,11 +541,11 @@ if ($null -ne $wg) {{
   }}
   if ($pkX86) {{
     Write-Output ''
-    Write-Output '32-Bit-Fassung (x86) ist ebenfalls installiert und veraltet - wird aktualisiert:'
+    Write-Output {util.psq(label + ' ist ebenfalls installiert und veraltet - wird aktualisiert:')}
     PK-Run $wg {util.psq(line)}
     if (($pkMainExit -eq 0 -or $pkMainExit -eq -1978335189) -and $global:PKExit -ne 0) {{ $pkMainExit = $global:PKExit }}
     elseif ($pkMainExit -eq -1978335189) {{ $pkMainExit = 0 }}
-  }}
+  }} else {{ Write-Output {util.psq(label + ': die veraltete Installation ist nicht mehr vorhanden - bereits aktualisiert.')} }}
   $global:PKExit = $pkMainExit
 }}
 """

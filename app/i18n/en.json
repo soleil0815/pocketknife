@@ -6999,5 +6999,10 @@
  "$global:PKExit = 0; return": null,
  "Auch der 32-Bit-Installer liegt im Cache – er aktualisiert vorhandene 32-Bit-Installationen": "The 32-bit installer is in the cache too – it updates existing 32-bit installations",
  "{0}: ungültige 32-Bit-Datei.": "{0}: invalid 32-bit file.",
- "32-Bit-Installer ebenfalls im Cache: {0} (aktualisiert vorhandene 32-Bit-Installationen)": "32-bit installer in the cache too: {0} (updates existing 32-bit installations)"
+ "32-Bit-Installer ebenfalls im Cache: {0} (aktualisiert vorhandene 32-Bit-Installationen)": "32-bit installer in the cache too: {0} (updates existing 32-bit installations)",
+ " --architecture {0} --force": null,
+ " ist ebenfalls installiert und veraltet - wird aktualisiert:": " is installed as well and outdated - updating:",
+ "32-Bit-Fassung (x86)": "32-bit installation (x86)",
+ "64-Bit-Fassung (x64)": "64-bit installation (x64)",
+ ": die veraltete Installation ist nicht mehr vorhanden - bereits aktualisiert.": ": the outdated installation is gone - already updated."
 }

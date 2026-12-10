@@ -2,6 +2,18 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.68.8",
+   "date": "2026-12-10",
+   "items": [
+    {
+     "kind": "fixed",
+     "audience": "admin",
+     "de": "32- und 64-Bit unter einer winget-ID: Ist die 32-Bit-Fassung schon aktuell, meldete winget „keine Aktualisierung“ und die 64-Bit-Fassung blieb alt – jetzt wird jede veraltete Fassung gezielt aktualisiert.",
+     "en": "32-bit and 64-bit under one winget ID: if the 32-bit installation was current, winget reported “no update” and the 64-bit one stayed old – now every outdated installation is updated specifically."
+    }
+   ]
+  },
+  {
    "version": "2.68.7",
    "date": "2026-12-10",
    "items": [

@@ -583,6 +583,8 @@ def legacy_steps(p):
             st["dedupe_keys"] = {a: list(v) for a, v in dk.items()} if isinstance(dk, dict) else list(dk)  # 2.68.0: winget update removes a second, older installation
         if p.get("x86_keys"):
             st["x86_keys"] = list(p["x86_keys"])  # 2.68.6: the 32-bit installation is brought up to date as well
+        if p.get("arch_keys"):
+            st["arch_keys"] = {a: list(v) for a, v in p["arch_keys"].items()}  # 2.68.8: either architecture
     elif p.get("install_type") == "script":
         st = {**st, "type": "powershell", "script": p.get("script") or "", "success_codes": p.get("success_codes") or "0"}
     else:
