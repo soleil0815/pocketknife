@@ -2,6 +2,18 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.68.5",
+   "date": "2026-12-10",
+   "items": [
+    {
+     "kind": "security",
+     "audience": "admin",
+     "de": "Sicherheitsupdates ohne Wartezeit: Findet der tägliche Scan im Image eine Lücke, für die es eine Korrektur gibt, erscheint das Sicherheitsupdate jetzt am selben Tag – nicht erst am Patchday.",
+     "en": "Security updates without waiting: when the daily scan finds a vulnerability with a fix in the image, the security update now appears the same day – not only on patch day."
+    }
+   ]
+  },
+  {
    "version": "2.68.4-s1",
    "date": "2026-12-09",
    "items": [

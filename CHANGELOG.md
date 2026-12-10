@@ -2,6 +2,11 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.68.5 (10.12.2026)
+- **Security update as soon as a fix is there (owner's decision):** if the daily security scan finds a vulnerability with an available fix in POCKET KNIFE's own image, it starts "Security update (patch day)" right away instead of waiting for the next patch day. The scan job stays read-only; a small extra job with only `actions: write` (no checkout, no scanner) starts the update, and only for the scheduled run on main. If the fix has not arrived in Debian or on PyPI yet, the update finds nothing new and publishes nothing; the next daily scan tries again. Findings in guacd stay a notice (guacd update)
+- Help (de/en), README (de/en)
+- **Self-test:** scan job read-only, start job only `actions: write` and only for the scheduled run on main, only exit code 1 (fix available) starts it
+
 ## pocketknife-2.68.4-s1 (09.12.2026)
 - **Security update (patch day)** (built automatically): base image, Debian and Python packages brought up to date, rebuilt without cache, self-test and vulnerability scan (Trivy) passed. The program itself is unchanged (program state 2.68.4)
 - Changed (1): `libc6-dev` 2.41-12+deb13u5 → 2.41-12+deb13u6
