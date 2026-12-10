@@ -12247,7 +12247,7 @@ def _():
     p_exe = wingetcache.plan(man, {"InstallerType": "inno", "InstallerSwitches": {"Upgrade": "/UPDATE"}})
     assert "/UPDATE" not in p_exe["arguments"] and "/ALLUSERS" in p_exe["arguments"] and p_exe["upgrade_args"] == "/UPDATE", p_exe
     wsrc = rd("app", "wingetcache.py")
-    assert 'if sw and e["upgrade_args"]:' in wsrc and "upgrade_args=?, updated_at" in wsrc
+    assert 'if sw and e["upgrade_args"]:' in wsrc and "upgrade_args=?, x86_file=?" in wsrc  # 2.68.7: + 32-bit installer columns
     # 14. domain rejoin: new computer object (new GUID) with the same name keeps the existing entry - only if the old
     # object is gone (its GUID not among this sync's objects)
     import uuid as _uuid
@@ -13905,7 +13905,7 @@ def _():
         a, b, c = pc("PC-2686A"), pc("PC-2686B"), pc("PC-2686C")
         db.ex(ins, (a, "Microsoft Windows Desktop Runtime - 10.0.1 (x64)", "10.0.1", "{AAAAAAAA-0000-0000-0000-000000000064}", wid, 0))
         db.ex(ins, (a, "Microsoft Windows Desktop Runtime - 10.0.0 (x86)", "10.0.0", "{AAAAAAAA-0000-0000-0000-000000000086}", wid, 1))
-        db.ex(ins, (b, "Microsoft Windows Desktop Runtime - 9.0.0 (x86)", "9.0.0", "{BBBBBBBB-0000-0000-0000-000000000086}", wid, 1))  # only x86: winget sees it
+        db.ex(ins, (b, "Microsoft Windows Desktop Runtime - 9.0.0 (x86)", "9.0.0", "BBBBBBBB-not-a-guid", wid, 1))  # only x86, key without version: winget sees it
         db.ex(ins, (c, "Microsoft Windows Desktop Runtime - 10.0.1 (x64)", "10.0.1", "{AAAAAAAA-0000-0000-0000-000000000064}", wid, 0))
         db.ex(ins, (c, "Microsoft Windows Desktop Runtime - 10.0.1 (x86)", "10.0.1", "{CCCCCCCC-0000-0000-0000-000000000086}", wid, 0))  # current
         # before 2.68.6 the 32-bit runtime counted as a second installation and the older one was uninstalled
@@ -13922,7 +13922,7 @@ def _():
         # two 32-bit installations on one computer: cleaned up within x86 only, reinstall with --architecture x86
         db.ex(ins, (b, "Microsoft Windows Desktop Runtime - 9.0.1 (x86)", "9.0.1", "{BBBBBBBB-0000-0000-0000-000000000087}", wid, 0))
         dk = deploy.duplicate_keys(wid)
-        assert list(dk) == ["x86"] and dk["x86"] == ["{BBBBBBBB-0000-0000-0000-000000000086}", "{BBBBBBBB-0000-0000-0000-000000000087}"]
+        assert list(dk) == ["x86"] and dk["x86"] == ["BBBBBBBB-not-a-guid", "{BBBBBBBB-0000-0000-0000-000000000087}"]
         body = deploy._winget_body(deploy.adhoc_winget(wid))
         assert "Doppelt installiert" in body and "--architecture x86 --force" in body.split("Doppelt installiert")[0][-6000:] + body
         assert body.count("Doppelt installiert") >= 1 and "$pkKeys = @('{AAAAAAAA" not in body
@@ -13978,6 +13978,148 @@ def _():
         for x in made_c:
             db.ex("DELETE FROM software WHERE computer_id=?", (x,))
             db.ex("DELETE FROM computers WHERE id=?", (x,))
+
+@test("2.68.7 winget IDs only for one architecture that Microsoft stopped (Microsoft.DotNet.DesktopRuntime.8.x86 at 8.0.25, common ID at 8.0.34) - the common ID applies, the 32-bit installation is updated via --architecture x86; IDs that are still current stay")
+def _():
+    import sqlite3 as _sq
+    from app import deploy, winget
+    ip = winget.index_path()
+    old_idx = open(ip, "rb").read() if os.path.exists(ip) else None
+    made_c = []
+    try:
+        os.makedirs(os.path.dirname(ip), exist_ok=True)
+        if os.path.exists(ip):
+            os.remove(ip)
+        con = _sq.connect(ip)
+        con.execute("CREATE TABLE packages(rowid INTEGER PRIMARY KEY, id TEXT, name TEXT, moniker TEXT, latest_version TEXT, arp_min_version TEXT, arp_max_version TEXT, hash BLOB)")
+        con.execute("CREATE TABLE norm_names2(norm_name TEXT, package INT64)")
+        con.execute("CREATE TABLE norm_publishers2(norm_publisher TEXT, package INT64)")
+        for rid, pid, name, ver in ((1, "Test.Runtime.8", "Testruntime Common", "8.0.34"), (2, "Test.Runtime.8.x86", "Testruntime Eight Xa", "8.0.25"),
+                                    (3, "Test.Runtime.8.x64", "Testruntime Eight Xb", "8.0.25"),
+                                    (4, "Test.Runtime.6", "Testruntime Six Common", "6.0.36"), (5, "Test.Runtime.6.x86", "Testruntime Six Xa", "6.0.36")):
+            con.execute("INSERT INTO packages(rowid, id, name, latest_version) VALUES(?, ?, ?, ?)", (rid, pid, name, ver))
+        con.commit(); con.close()
+        assert winget.load()
+        assert winget.match("Testruntime Eight Xa", "", "")[:2] == ("Test.Runtime.8", "8.0.34")
+        assert winget.match("Testruntime Eight Xb", "", "")[0] == "Test.Runtime.8"
+        assert winget.match("Testruntime Six Xa", "", "")[0] == "Test.Runtime.6.x86", "still as new as the common ID: stays"
+        assert winget.superseded_by({"id": "Test.Runtime.9.x86", "latest": "9.0.1"}) is None  # no common ID
+        assert winget.SUPERSEDED.get("Test.Runtime.8.x86") == "Test.Runtime.8"
+        # the 32-bit runtime alone on a computer: key with version (GUID) -> updated with --architecture x86
+        cid = db.ex("INSERT INTO computers(name, created_at) VALUES('PC-2687', ?)", (util.now(),))
+        made_c.append(cid)
+        db.ex("INSERT INTO software(computer_id, name, version, product_code, winget_id, winget_sure, outdated) "
+              "VALUES(?, 'Microsoft Windows Desktop Runtime - 8.0.25 (x86)', '8.0.25', '{DDDDDDDD-0000-0000-0000-000000000086}', 'Test.Runtime.8', 1, 1)", (cid,))
+        assert deploy.x86_keys("Test.Runtime.8") == ["{DDDDDDDD-0000-0000-0000-000000000086}"]
+        assert "--architecture x86 --force" in deploy._winget_body(deploy.adhoc_winget("Test.Runtime.8"))
+        # the cache entry of the stopped ID is marked (can be removed)
+        db.ex("INSERT INTO winget_cache(winget_id, arch, created_at) VALUES('Test.Runtime.8.x86', 'x86', ?)", (util.now(),))
+        db.ex("INSERT INTO winget_cache(winget_id, arch, created_at) VALUES('Test.Runtime.6.x86', 'x86', ?)", (util.now(),))
+        from app import main as _m
+        v = {e["winget_id"]: e for e in _m._wc_view()["entries"]}
+        assert v["Test.Runtime.8.x86"].get("superseded_by") == "Test.Runtime.8" and "abgelöst durch Test.Runtime.8" in v["Test.Runtime.8.x86"]["message"]
+        assert not v["Test.Runtime.6.x86"].get("superseded_by")
+    finally:
+        db.ex("DELETE FROM winget_cache WHERE winget_id LIKE 'Test.Runtime.%'")
+        for x in made_c:
+            db.ex("DELETE FROM software WHERE computer_id=?", (x,))
+            db.ex("DELETE FROM computers WHERE id=?", (x,))
+        if os.path.exists(ip):
+            os.remove(ip)
+        if old_idx is not None:
+            with open(ip, "wb") as fh:
+                fh.write(old_idx)
+        winget.load()
+
+@test("2.68.7 winget cache holds the 32-bit installer too (same winget ID, e.g. .NET Desktop Runtime) - an installed 32-bit version is updated from the cache, never installed new; architecture taken from the name")
+def _():
+    import inspect
+    import re
+    from app import deploy, pslint, steps, wingetcache as wc
+    digest = "AB" * 32
+    man = {"PackageIdentifier": "Test.Rt2687", "PackageVersion": "8.0.34", "PackageName": "Test Runtime 8", "Publisher": "Contoso",
+           "Scope": "machine", "InstallerSwitches": {"Silent": "/quiet /norestart", "SilentWithProgress": "/passive /norestart"},
+           "Installers": [{"Architecture": a, "InstallerType": "burn", "InstallerUrl": f"https://dl.example.test/rt-{a}.exe", "InstallerSha256": digest,
+                           "AppsAndFeaturesEntries": [{"DisplayName": f"Test Runtime - 8.0.34 ({a})", "DisplayVersion": "8.0.34.36622"}]}
+                          for a in ("x64", "x86")]}
+    made_c = []
+    try:
+        cid = db.ex("INSERT INTO computers(name, created_at) VALUES('PC-2687B', ?)", (util.now(),))
+        made_c.append(cid)
+        e = {"winget_id": "Test.Rt2687", "scope": "machine", "arch": "x64"}
+        i64 = wc.choose(man, "x64")
+        p64 = wc.plan(man, i64)
+        assert wc._x86_companion(e, man, i64, p64, False) is None, "no 32-bit installation anywhere: not cached"
+        db.ex("INSERT INTO software(computer_id, name, version, product_code, winget_id, winget_sure, arch) "
+              "VALUES(?, 'Test Runtime - 8.0.25 (x86)', '8.0.25.1', '{EEEEEEEE-0000-0000-0000-000000000086}', 'Test.Rt2687', 1, 'x86')", (cid,))
+        db.ex("INSERT INTO software(computer_id, name, version, product_code, winget_id, winget_sure, arch) "
+              "VALUES(?, 'Test Runtime - 8.0.34 (x64)', '8.0.34.36622', '{EEEEEEEE-0000-0000-0000-000000000064}', 'Test.Rt2687', 1, 'x86')", (cid,))
+        x = wc._x86_companion(e, man, i64, p64, False)
+        assert x and x["file"].lower().endswith(".exe") and "X86" in x["file"].upper() and x["sha256"] == digest.lower()
+        assert x["detect_name"] == "Test Runtime - * (x86)" and x["version"] == "8.0.34.36622" and "/quiet" in x["arguments"]
+        assert wc._x86_companion(e, man, i64, p64, True) is None, "without the catalog checksum: not"
+        src = inspect.getsource(wc.refresh_entry)
+        assert "_x86_companion(e, man, inst, p, ign)" in src and "_save_package({**e" in src and ", x86)" in src and 'x86["file"].lower()' in src
+        # the cache package step carries it, saving keeps it (file name checked)
+        f86 = "Test Runtime 8_8.0.34_Machine_X86_burn.exe"
+        assert x["file"] == f86 and x["arguments"] == "/quiet /norestart"
+        st = steps.clean_step({"type": "install", "source": "file", "install_file": "rt-x64.exe", "install_type": "exe", "arguments": "/quiet",
+                               "x86_also": {"file": f86, "detect_name": "Test Runtime - * (x86)", "version": "8.0.34.36622",
+                                            "arguments": "/quiet /norestart"},
+                               "conditions": {}})
+        assert st["x86_also"]["file"] == f86
+        try:
+            steps.clean_step({**st, "x86_also": {**st["x86_also"], "file": "..\\\\evil.exe"}})
+            raise AssertionError("path accepted")
+        except ValueError:
+            pass
+        assert "32-Bit-Fassung" in steps.body_for({**st, "detect_name": "Test Runtime - * (x64)", "detect_version": "8.0.34.36622"}, {})
+        # the script itself (the same _custom_body that body_for uses for install steps)
+        body = deploy._custom_body({"install_type": "exe", "install_file": "rt-x64.exe", "arguments": "/quiet", "wait_main": True,
+                                    "detect_name": "Test Runtime - * (x64)", "version": "8.0.34.36622",
+                                    "x86_also": {"file": "Test Runtime 8_8.0.34_Machine_X86_burn.exe", "detect_name": "Test Runtime - * (x86)",
+                                                 "version": "8.0.34.36622", "arguments": "/quiet /norestart"}})
+        assert body.index("32-Bit-Fassung") < body.index("Bereits installiert") and "$global:PKExit = $pkX86Exit; return" in body
+        assert body.rstrip().endswith("{ $global:PKExit = $pkX86Exit }") and "PK-Run $f86 '/quiet" in body
+        assert "32-Bit-Fassung" not in steps.body_for({k: v for k, v in st.items() if k != "x86_also"}, {})
+        assert pslint.check(deploy.x86_cache_ps(st["x86_also"], "exe")) == [] and not re.search(r"(?m)^\s*exit\b", body)
+        # the cache is used for this computer: 64-bit current, 32-bit old -> newer; architecture from the name (both registered as 32-bit)
+        sw = [dict(r) for r in db.q("SELECT name, version, arch, scope FROM software WHERE computer_id=?", (cid,))]
+        assert wc._arch_ok({"os_arch": "64-Bit"}, sw, "x64")
+        ce = {"version": "8.0.34", "detect_version": "8.0.34.36622"}
+        assert not wc._newer(ce, sw) and wc._newer({**ce, "x86_file": f86}, sw)
+        pw = os.environ.get("PK_PWSH")
+        if pw and os.path.exists(pw):
+            import subprocess
+            import tempfile
+
+            def run(have86, x86_exit, have64):
+                code = ("function Get-ItemProperty { $r = @(); " +
+                        (f"$r += New-Object PSObject -Property @{{ DisplayName = 'Test Runtime - {have86} (x86)'; DisplayVersion = '{have86}' }}; " if have86 else "") +
+                        f"$r += New-Object PSObject -Property @{{ DisplayName = 'Test Runtime - {have64} (x64)'; DisplayVersion = '{have64}' }}; return $r }}\n"
+                        "function Test-Path { return $true }\n"
+                        "function PK-Run { Write-Output ('PKRUN ' + $args[0] + ' ' + $args[1]); $global:PKExit = " + str(x86_exit) + " }\n"
+                        "$PKDir = '/pkdir'\n& {\n" + body + "\n}\n'EXIT ' + $global:PKExit")
+                with tempfile.TemporaryDirectory() as d:
+                    f = os.path.join(d, "x.ps1")
+                    with open(f, "w", encoding="utf-8-sig") as fh:
+                        fh.write(code)
+                    r = subprocess.run([pw, "-NoProfile", "-NonInteractive", "-Command",
+                                        f"$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'; & '{f}'"],
+                                       capture_output=True, text=True, timeout=60)
+                return r.stdout + r.stderr
+            out = run("8.0.25.1", 0, "8.0.34.36622")  # 64-bit current: only the 32-bit one runs, then "already installed"
+            assert out.count("PKRUN") == 1 and "X86" in out.upper().split("PKRUN")[1] and "Bereits installiert" in out and "EXIT 0" in out, out
+            out = run("8.0.25.1", 1603, "8.0.34.36622")
+            assert "EXIT 1603" in out, out
+            out = run("", 0, "8.0.34.36622")  # no 32-bit installation: nothing installed new
+            assert "PKRUN" not in out and "EXIT 0" in out, out
+            out = run("8.0.34.36622", 0, "8.0.25.1")  # 32-bit current, 64-bit old: only the 64-bit one
+            assert out.count("PKRUN") == 1 and "rt-x64.exe" in out and "EXIT 0" in out, out
+    finally:
+        for c_ in made_c:
+            db.ex("DELETE FROM software WHERE computer_id=?", (c_,))
+            db.ex("DELETE FROM computers WHERE id=?", (c_,))
 
 
 

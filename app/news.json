@@ -2,6 +2,24 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.68.7",
+   "date": "2026-12-10",
+   "items": [
+    {
+     "kind": "fixed",
+     "audience": "admin",
+     "de": ".NET Desktop Runtime 8: Die eigenen IDs für 32/64 Bit hat Microsoft bei 8.0.25 eingestellt – POCKET KNIFE nimmt jetzt die gemeinsame ID (8.0.34) und hält auch die 32-Bit-Fassung damit aktuell. Alte Cache-Einträge sind als „abgelöst“ markiert.",
+     "en": ".NET Desktop Runtime 8: Microsoft stopped the separate 32/64-bit IDs at 8.0.25 – POCKET KNIFE now uses the common ID (8.0.34) and keeps the 32-bit installation current with it. Old cache entries are marked “superseded”."
+    },
+    {
+     "kind": "improved",
+     "audience": "admin",
+     "de": "Der winget-Cache legt bei Programmen mit 32- und 64-Bit-Fassung unter einer ID (z. B. .NET Desktop Runtime) auch den 32-Bit-Installer ab und aktualisiert vorhandene 32-Bit-Installationen gleich mit.",
+     "en": "For programs with a 32-bit and 64-bit version under one ID (e.g. .NET Desktop Runtime) the winget cache also keeps the 32-bit installer and updates existing 32-bit installations as well."
+    }
+   ]
+  },
+  {
    "version": "2.68.6",
    "date": "2026-12-10",
    "items": [

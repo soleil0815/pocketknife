@@ -2129,6 +2129,12 @@ def _wc_view():
         d["package_name"] = pr["name"] if pr else None
         if pr:  # 2.65.0: switch for the Windows notification of the cache package
             d["notify_mode"], d["notify_effective"], _d = _notify_state(deploy.row_to_package(pr))
+        wp = winget.package(e["winget_id"])
+        sup = winget.superseded_by(wp) if wp else None
+        if sup:  # 2.68.7: e.g. ...DesktopRuntime.8.x86 stopped at 8.0.25 - the common ID goes on
+            d["superseded_by"] = sup["id"]
+            d["message"] = (f"Von Microsoft nicht mehr aktualisiert – abgelöst durch {sup['id']} ({sup['latest']}). "
+                            "Eintrag kann entfernt werden; die Programme sind jetzt dieser ID zugeordnet.")
         rows.append(d)
     return {"entries": rows, "folder": wingetcache.folder_root(), "locale": db.setting("winget_cache_locale"),
             "max_mb": db.setting("winget_cache_max_mb"), "auto": db.setting("winget_cache_auto"),

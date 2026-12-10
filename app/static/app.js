@@ -3927,6 +3927,7 @@ async function viewWingetCache() {
     btn('Hinzufügen …', () => wingetPicker(async (id) => { const r = await run(() => POST('/api/wingetcache', { winget_id: id })); if (r) { toast(`${id} aufgenommen – wird geladen`, 'ok'); route(); } }), { icon: 'plus', cls: 'primary' }));
   const d = await GET('/api/wingetcache');
   const badge = (r) => h('span.row', { style: { gap: '4px' } }, h('span.badge', { class: { ok: 'ok', error: 'err', unsupported: 'warn', checking: 'info', new: 'info' }[r.status] || '', title: r.message || '' }, tr(r.status_text)),
+    r.superseded_by ? h('span.badge.warn', { title: r.message || '' }, tr('abgelöst')) : null,
     r.ignore_hash ? h('span.badge.warn', { title: tr('Prüfsumme des Katalogs wird nicht verlangt – Datei vom Hersteller per HTTPS, danach von der Bruchprüfung bewacht') }, tr('ohne Katalog-Prüfsumme')) : null);
   const t = table([
     { key: 'winget_id', label: 'winget-ID', cls: 'mono' },
@@ -3935,7 +3936,8 @@ async function viewWingetCache() {
     { key: 'status', label: 'Status', render: badge, value: (r) => r.status_text },
     { key: 'message', label: 'Hinweis', cls: 'trunc', title: (r) => r.message || '' },
     { key: 'installer_type', label: 'Installer' },
-    { key: 'arch', label: 'Arch.', value: (r) => r.inst_arch || r.arch, title: (r) => (r.inst_arch && r.inst_arch !== r.arch ? tr('Das Programm gibt es nur in dieser Architektur') : '') },
+    { key: 'arch', label: 'Arch.', value: (r) => (r.inst_arch || r.arch) + (r.x86_file ? ' + x86' : ''),
+      title: (r) => (r.x86_file ? tr('Auch der 32-Bit-Installer liegt im Cache – er aktualisiert vorhandene 32-Bit-Installationen') : (r.inst_arch && r.inst_arch !== r.arch ? tr('Das Programm gibt es nur in dieser Architektur') : '')) },
     { key: 'size', label: 'Größe', cls: 'right', render: (r) => (r.size ? fmtBytes(r.size) : ''), sort: (r) => r.size || 0 },
     { key: 'min_os', label: 'Mindest-Windows', hidden: true },
     { key: 'folder', label: 'Ordner', cls: 'mono trunc', hidden: true, title: (r) => (r.folder ? `${r.folder}\\${r.file || ''}` : '') },

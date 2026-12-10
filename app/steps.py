@@ -384,6 +384,14 @@ def clean_step(s, label="Schritt"):
                       "product_code": (s.get("product_code") or "").strip()[:60]})
             if s.get("wait_main"):
                 o["wait_main"] = True  # 2.68.2: winget cache - wait for the installer only, like winget
+            xa = s.get("x86_also")
+            if isinstance(xa, dict) and xa.get("file") and xa.get("detect_name"):
+                # 2.68.7: winget cache - 32-bit installer next to it, updates an installed 32-bit version
+                f86 = str(xa["file"]).strip()
+                if not re.fullmatch(r"[^\\/:*?\"<>|\x00-\x1f]{1,200}", f86):
+                    raise ValueError(f"{label}: ungültige 32-Bit-Datei.")
+                o["x86_also"] = {"file": f86, "detect_name": str(xa["detect_name"])[:200], "version": str(xa.get("version") or "")[:50],
+                                 "arguments": str(xa.get("arguments") or "")[:500]}
         o["success_codes"] = _codes(s.get("success_codes"), "0,3010,1641")
     elif typ == "uninstall":
         name = (s.get("match_name") or "").strip()
@@ -918,7 +926,7 @@ def body_for(st, pkg):
     if t == "install":
         legacy = {"install_type": st["install_type"], "install_file": st["install_file"], "arguments": st.get("arguments"),
                   "detect_name": st.get("detect_name"), "version": st.get("detect_version") or pkg.get("version") or "",
-                  "wait_main": bool(st.get("wait_main"))}
+                  "wait_main": bool(st.get("wait_main")), "x86_also": st.get("x86_also")}
         return deploy._custom_body(legacy)
     if t == "command":
         return _write_file("pk_command.cmd", "@echo off\r\n" + st["command"].replace("\r\n", "\n").replace("\n", "\r\n") + "\r\n", "OEM") + \

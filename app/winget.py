@@ -314,7 +314,28 @@ def match(name, publisher, key, msix=False):
             if len(hits) == 1:
                 best, sure = pkgs[hits[0]], True
                 PUB_DECIDED[best["id"]] = 1
+    base = superseded_by(best)
+    if base:
+        best = base  # 2.68.7: e.g. Microsoft.DotNet.DesktopRuntime.8.x86 (8.0.25) -> Microsoft.DotNet.DesktopRuntime.8 (8.0.34)
     return (best["id"], best["latest"], best["arp"] or best["latest"], sure)
+
+
+_ARCH_ID = re.compile(r"^(.+)\.(x86|x64|arm64)$", re.I)
+SUPERSEDED: dict = {}  # 2.68.7: arch IDs replaced by their common ID (since start) - diagnostic package
+
+
+def superseded_by(p):
+    """2.68.7: a winget ID only for one architecture ("<ID>.x86") whose common ID (with all architectures) is newer -
+    Microsoft stopped the separate .NET 8 IDs at 8.0.25, the common ID goes on. Then the common ID applies (the
+    32-bit installation is updated with --architecture x86). None = not superseded."""
+    m = _ARCH_ID.match(str(p.get("id") or ""))
+    if not m:
+        return None
+    base = package(m.group(1))
+    if not base or not base.get("latest") or not p.get("latest") or util.vcmp(base["latest"], p["latest"]) <= 0:
+        return None
+    SUPERSEDED[p["id"]] = base["id"]
+    return base
 
 
 def _pub_hit(p, pub):

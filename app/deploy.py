@@ -266,15 +266,22 @@ def duplicate_keys(wid):
 def x86_keys(wid):
     """2.68.6: uninstall keys of outdated 32-bit installations on computers that also have the 64-bit one under the
     same winget ID (.NET Desktop Runtime x86 + x64): winget upgrade only sees the 64-bit one ("no applicable update"),
-    so the 32-bit one is installed afterwards with --architecture x86. [] = nowhere."""
+    so the 32-bit one is installed afterwards with --architecture x86. [] = nowhere.
+    2.68.7: also without the 64-bit one when the key is a GUID (a new version gets a new key - e.g. the 32-bit runtime 8
+    mapped from the stopped ID ...8.x86 to the common ID): if winget upgrade already updated it, the key is gone and
+    nothing more happens."""
     per: dict = {}
     for r in _winget_rows(wid):
         per.setdefault(r["computer_id"], []).append(r)
     keys: set = set()
     for rows in per.values():
-        if any(name_arch(r["name"]) == "x64" for r in rows):
-            keys.update(str(r["product_code"]).strip() for r in rows if name_arch(r["name"]) == "x86" and r["outdated"])
+        has64 = any(name_arch(r["name"]) == "x64" for r in rows)
+        keys.update(k for k in (str(r["product_code"]).strip() for r in rows if name_arch(r["name"]) == "x86" and r["outdated"])
+                    if has64 or GUID_KEY.fullmatch(k))
     return sorted(k for k in keys if _KEY_OK.fullmatch(k))[:40]
+
+
+GUID_KEY = re.compile(r"\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}")
 
 
 def adhoc_winget(wid, action="upgrade", scope=None):
@@ -599,10 +606,55 @@ if ($pkDet) {{
 """
 
 
+def x86_cache_ps(xa, it):
+    """2.68.7: winget cache with a 32-bit installer next to the 64-bit one (.NET Desktop Runtime): an installed 32-bit
+    version older than the cache one is updated first - never installed new. Runs before the detection of the 64-bit
+    one, so it also happens when that one is current; its exit code is kept in $pkX86Exit."""
+    f86, a86 = util.psq(xa["file"]), util.psq(xa.get("arguments") or "")
+    run = (f"PK-Run 'msiexec.exe' (('/i \"' + $f86 + '\" /qn /norestart ' + {a86}).Trim())" if it == "msi" else f"PK-Run $f86 {a86}")
+    return f"""
+$pkX86Exit = 0
+$pkX86 = @(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' -ErrorAction SilentlyContinue |
+  Where-Object {{ $_.DisplayName -like {util.psq(xa['detect_name'])} }})
+if ($pkX86.Count -gt 0) {{
+  $pkXNeed = {util.psq(xa.get('version') or '')}
+  $pkXHave = '' + $pkX86[0].DisplayVersion
+  $pkXOld = $false
+  if ($pkXNeed) {{ try {{ $pkXOld = ([version]$pkXHave -lt [version]$pkXNeed) }} catch {{ $pkXOld = ($pkXHave -ne $pkXNeed) }} }}
+  if ($pkXOld) {{
+    Write-Output ('32-Bit-Fassung ' + $pkX86[0].DisplayName + ' ' + $pkXHave + ' wird aus dem winget-Cache aktualisiert:')
+    $f86 = Join-Path $PKDir {f86}
+    if (Test-Path -LiteralPath $f86) {{
+      $global:PKMainOnly = $true
+      {run}
+      $pkX86Exit = $global:PKExit
+      $global:PKMainOnly = $false
+    }} else {{ Write-Output ('Datei nicht gefunden: ' + $f86); $pkX86Exit = 2 }}
+    Write-Output ''
+  }}
+}}
+$global:PKExit = 0
+"""
+
+
+X86_TAIL = """
+if ($pkX86Exit -ne 0 -and ($global:PKExit -eq 0 -or $global:PKExit -eq 3010 -or $global:PKExit -eq 1641)) { $global:PKExit = $pkX86Exit }
+"""
+
+
 def _custom_body(p):
     it = p["install_type"]
     args = p.get("arguments") or ""
-    body = _detect(p)
+    xa = p.get("x86_also") if it in ("exe", "msi") and isinstance(p.get("x86_also"), dict) else None
+    if xa:
+        # 2.68.7: 32-bit first; "already installed" of the 64-bit one then returns its result
+        return (x86_cache_ps(xa, it) + _detect(p).replace("$global:PKExit = 0; return", "$global:PKExit = $pkX86Exit; return")
+                + _custom_install(p, it, args) + X86_TAIL)
+    return _detect(p) + _custom_install(p, it, args)
+
+
+def _custom_install(p, it, args):
+    body = ""
     if it == "script":
         body += "\n$sf = Join-Path $PKDir 'pk_script.ps1'\n" + util.ps_write("$sf", p["script"]) + f"PK-RunPs1 $sf {util.psq(args)}\n"
         return body
