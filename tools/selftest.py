@@ -14036,10 +14036,10 @@ def _():
     import inspect
     import re
     from app import deploy, pslint, steps, wingetcache as wc
-    sha = "AB" * 32
+    digest = "AB" * 32
     man = {"PackageIdentifier": "Test.Rt2687", "PackageVersion": "8.0.34", "PackageName": "Test Runtime 8", "Publisher": "Contoso",
            "Scope": "machine", "InstallerSwitches": {"Silent": "/quiet /norestart", "SilentWithProgress": "/passive /norestart"},
-           "Installers": [{"Architecture": a, "InstallerType": "burn", "InstallerUrl": f"https://dl.example.test/rt-{a}.exe", "InstallerSha256": sha,
+           "Installers": [{"Architecture": a, "InstallerType": "burn", "InstallerUrl": f"https://dl.example.test/rt-{a}.exe", "InstallerSha256": digest,
                            "AppsAndFeaturesEntries": [{"DisplayName": f"Test Runtime - 8.0.34 ({a})", "DisplayVersion": "8.0.34.36622"}]}
                           for a in ("x64", "x86")]}
     made_c = []
@@ -14055,16 +14055,19 @@ def _():
         db.ex("INSERT INTO software(computer_id, name, version, product_code, winget_id, winget_sure, arch) "
               "VALUES(?, 'Test Runtime - 8.0.34 (x64)', '8.0.34.36622', '{EEEEEEEE-0000-0000-0000-000000000064}', 'Test.Rt2687', 1, 'x86')", (cid,))
         x = wc._x86_companion(e, man, i64, p64, False)
-        assert x and x["file"].lower().endswith(".exe") and "X86" in x["file"].upper() and x["sha256"] == sha.lower()
+        assert x and x["file"].lower().endswith(".exe") and "X86" in x["file"].upper() and x["sha256"] == digest.lower()
         assert x["detect_name"] == "Test Runtime - * (x86)" and x["version"] == "8.0.34.36622" and "/quiet" in x["arguments"]
         assert wc._x86_companion(e, man, i64, p64, True) is None, "without the catalog checksum: not"
         src = inspect.getsource(wc.refresh_entry)
         assert "_x86_companion(e, man, inst, p, ign)" in src and "_save_package({**e" in src and ", x86)" in src and 'x86["file"].lower()' in src
         # the cache package step carries it, saving keeps it (file name checked)
+        f86 = "Test Runtime 8_8.0.34_Machine_X86_burn.exe"
+        assert x["file"] == f86 and x["arguments"] == "/quiet /norestart"
         st = steps.clean_step({"type": "install", "source": "file", "install_file": "rt-x64.exe", "install_type": "exe", "arguments": "/quiet",
-                               "x86_also": {"file": x["file"], "detect_name": x["detect_name"], "version": x["version"], "arguments": x["arguments"]},
+                               "x86_also": {"file": f86, "detect_name": "Test Runtime - * (x86)", "version": "8.0.34.36622",
+                                            "arguments": "/quiet /norestart"},
                                "conditions": {}})
-        assert st["x86_also"]["file"] == x["file"]
+        assert st["x86_also"]["file"] == f86
         try:
             steps.clean_step({**st, "x86_also": {**st["x86_also"], "file": "..\\\\evil.exe"}})
             raise AssertionError("path accepted")
@@ -14079,7 +14082,7 @@ def _():
         sw = [dict(r) for r in db.q("SELECT name, version, arch, scope FROM software WHERE computer_id=?", (cid,))]
         assert wc._arch_ok({"os_arch": "64-Bit"}, sw, "x64")
         ce = {"version": "8.0.34", "detect_version": "8.0.34.36622"}
-        assert not wc._newer(ce, sw) and wc._newer({**ce, "x86_file": x["file"]}, sw)
+        assert not wc._newer(ce, sw) and wc._newer({**ce, "x86_file": f86}, sw)
         pw = os.environ.get("PK_PWSH")
         if pw and os.path.exists(pw):
             import subprocess
