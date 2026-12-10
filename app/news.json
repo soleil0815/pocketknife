@@ -2,6 +2,18 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.68.11",
+   "date": "2026-12-10",
+   "items": [
+    {
+     "kind": "improved",
+     "audience": "admin",
+     "de": "Updatesperre: Hintergrund-Helfer wie AdobeCollabSync.exe oder *Updater.exe zählen nicht mehr als „geöffnet“ – Adobe Reader wird nicht mehr endlos zurückgestellt. Die Liste ist in den Einstellungen anpassbar.",
+     "en": "Update lock: background helpers like AdobeCollabSync.exe or *Updater.exe no longer count as “open” – Adobe Reader is no longer postponed endlessly. The list can be changed in the settings."
+    }
+   ]
+  },
+  {
    "version": "2.68.10",
    "date": "2026-12-10",
    "items": [

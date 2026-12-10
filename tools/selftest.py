@@ -14253,6 +14253,36 @@ def _():
             db.ex("DELETE FROM software WHERE computer_id=?", (c_,))
             db.ex("DELETE FROM computers WHERE id=?", (c_,))
 
+@test("2.68.11 update lock: background helpers (AdobeCollabSync.exe runs also while Reader is closed, *Updater.exe ...) do not count as open; names entered in the package always count; setting validated")
+def _():
+    from app import inuse
+    d = "c:\\program files (x86)\\adobe\\acrobat reader dc\\reader"
+    procs = [{"n": "AdobeCollabSync.exe", "p": d + "\\AdobeCollabSync.exe", "s": 1},
+             {"n": "AdobeARM.exe", "p": "c:\\program files (x86)\\common files\\adobe\\arm\\1.0\\AdobeARM.exe", "s": 1}]
+    assert inuse.busy_procs(procs, [d], []) == [], "only background helpers: not open (before 2.68.11: Zurückgestellt)"
+    assert inuse.busy_procs(procs + [{"n": "AcroRd32.exe", "p": d + "\\AcroRd32.exe", "s": 1}], [d], []) == ["AcroRd32.exe"]
+    assert inuse.busy_procs(procs, [d], ["AdobeCollabSync.exe"]) == ["AdobeCollabSync.exe"], "entered in the package: counts"
+    assert inuse.busy_procs([{"n": "ToolUpdater.exe", "p": "c:\\program files\\tool\\ToolUpdater.exe", "s": 2}], ["c:\\program files\\tool"], []) == []
+    assert inuse.busy_procs([{"n": "Tool.exe", "p": "c:\\program files\\tool\\Tool.exe", "s": 2}], ["c:\\program files\\tool"], []) == ["Tool.exe"]
+    assert inuse.busy_procs(procs, [d], [], background=[]) == ["AdobeCollabSync.exe"], "empty list: every process counts"
+    assert inuse.is_background("adobecollabsync") and not inuse.is_background("AcroRd32.exe")
+    assert inuse.clean_background("AdobeCollabSync.exe\n*Updater.exe\n*Updater.exe") == "AdobeCollabSync.exe\n*Updater.exe"
+    for bad in ("*", "..\\x.exe", "a;b|c"):
+        try:
+            inuse.clean_background(bad if bad != "a;b|c" else "a|c")
+            raise AssertionError(f"accepted: {bad}")
+        except ValueError:
+            pass
+    old = db.setting("inuse_background")
+    try:
+        db.set_setting("inuse_background", "Foo.exe")
+        assert inuse.background_patterns() == ["foo.exe"] and inuse.busy_procs(procs, [d], []) == ["AdobeCollabSync.exe"]
+    finally:
+        db.set_setting("inuse_background", old)
+    assert "inuse_background" in db.DEFAULT_SETTINGS
+    js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "app.js"), encoding="utf-8").read()
+    assert "inputs.inuse_background = h('textarea'" in js
+
 
 
 def main():

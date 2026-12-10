@@ -2,6 +2,12 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.68.11 (10.12.2026)
+- **Update lock - background helpers do not count as open:** Adobe Reader updates were postponed again and again because `AdobeCollabSync.exe` (in the Reader folder) also runs while Reader is closed. New setting "Hintergrund-Prozesse" (Settings → Packages & repository → Installations): process names with `*`, preset `AdobeCollabSync.exe`, `AdobeARM.exe`, `AdobeARMHelper.exe`, `*Updater.exe`, `*Update.exe`, `jusched.exe`. Such a process found only by the program folder is ignored; a process name entered in the package always counts. Validated (no bare `*`, no paths)
+- **Diagnostic package:** number of background patterns and how often a helper was ignored (since start)
+- Help (de/en)
+- **Self-test:** Reader folder with only helpers is not open, the Reader itself is, package names count, *Updater.exe, empty list, setting validation and own list, UI field
+
 ## pocketknife-2.68.10 (10.12.2026)
 - **Diagnostic package - new file nicht_aktualisiert.json:** the cases of the last days (runtime 10 x64 "No available upgrade found", runtime 8 "Bereits installiert ... 9.0.23") ended as success/skipped and never appeared in fehlgeschlagen.json. The new file lists targets (newest per computer and program, max. 200) that ended as success or skipped while the inventory still shows the program outdated, with the output tail and every installed version of the program on that computer (name, version, architecture by name and registry, uninstall key, mapping, latest) - anonymized like the failed ones.
 - Help (de/en)

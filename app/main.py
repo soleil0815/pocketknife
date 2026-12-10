@@ -4470,6 +4470,11 @@ def api_settings_save(data: dict = Body(...), user=U):
             if any(not re.match(r"^[A-Za-z0-9._-]{1,253}$", x) for x in names) or len(names) > 50:
                 _err("Feste Relays: Computernamen, durch Komma getrennt (höchstens 50).")
             v = ", ".join(dict.fromkeys(names))
+        if k == "inuse_background":
+            try:
+                v = inuse.clean_background(v)   # 2.68.11: background helpers that do not count as "open"
+            except ValueError as e:
+                _err(e)
         if k == "inuse_exempt":
             try:
                 v = inuse.clean_exempt(v)   # 2.56.0: winget IDs/patterns that may update while open

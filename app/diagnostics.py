@@ -683,6 +683,7 @@ def _inuse(since):
     return {
         "enabled": inuse.enabled(), "retry_minutes": inuse.retry_minutes(), "warn_days": inuse.warn_days(),
         "exempt_patterns": len(inuse.exempt_patterns()),
+        "background_patterns": len(inuse.background_patterns()),  # 2.68.11
         "since_start": inuse.stats(),
         "postponed_now": len(rows), "postponed_programs": len({r["prog"] for r in rows}),
         "longer_than_warn_days": sum(1 for w in waits if w >= inuse.warn_days()),
@@ -1071,7 +1072,7 @@ Dateien
                        Prüfmodus PowerShell-Protokoll (an/aus, Aufrufe und Einträge 4100/4104 und
                        Abstürze je POCKET-KNIFE-Funktion),
                        eigener Code mit PowerShell-Hinweisen (Anzahl Scanner/Tools/Pakete, Hinweise je Art),
-                       Updatesperre (Prüfungen: geöffnet/frei/unbekannt/Fehler, zurückgestellte Ziele,
+                       Updatesperre (Prüfungen: geöffnet/frei/unbekannt/Fehler, ignorierte Hintergrund-Prozesse, zurückgestellte Ziele,
                        längste Wartezeit, Einstellungen, Nutzung in Paketen und Zeitplänen – nur Anzahlen),
                        gelbes Warnzeichen (wie viele Scanner/Tools/Scanprofile/Sammlungen/Pakete es tragen,
                        Gründe nach Art, Exporte/Importe von Tools, Scannern, Profilen, Sammlungen – nur Anzahlen),

@@ -38,7 +38,7 @@ _USER_GENERIC = {"appdata", "appdata\\local", "appdata\\roaming", "appdata\\loca
 
 _stats_lock = threading.Lock()
 STATS = {"checks": 0, "busy": 0, "free": 0, "unknown": 0, "errors": 0, "retry_checks": 0, "retry_busy": 0,
-         "manual_checks": 0}
+         "manual_checks": 0, "background_ignored": 0}
 
 
 def _count(key, n=1):
@@ -78,6 +78,35 @@ def clean_exempt(v):
         if not re.match(r"^[A-Za-z0-9.*?_+-]{1,128}$", x):
             raise ValueError(f"Ausnahmen der Updatesperre: „{x[:60]}“ ist keine winget-ID (Platzhalter * erlaubt).")
     return "\n".join(dict.fromkeys(parts))
+
+
+DEFAULT_BACKGROUND = "AdobeCollabSync.exe\nAdobeARM.exe\nAdobeARMHelper.exe\n*Updater.exe\n*Update.exe\njusched.exe"
+
+
+def background_patterns():
+    """2.68.11: process names (wildcard *) of background helpers - they run without the program window being open
+    (Adobe Reader: AdobeCollabSync.exe also runs while Reader is closed) and do not count as "open"."""
+    raw = db.setting("inuse_background")
+    return [x.strip().lower() for x in re.split(r"[\r\n,;]+", str(raw if raw is not None else DEFAULT_BACKGROUND)) if x.strip()]
+
+
+def clean_background(v):
+    """Setting value: process names, wildcard * allowed, one per line."""
+    parts = [x.strip() for x in re.split(r"[\r\n,;]+", str(v or "")) if x.strip()]
+    if len(parts) > 200:
+        raise ValueError("Hintergrund-Prozesse der Updatesperre: höchstens 200 Einträge.")
+    for x in parts:
+        if not re.match(r"^[A-Za-z0-9 ._*?()+-]{1,128}$", x) or x.strip("*?. ") == "":
+            raise ValueError(f"Hintergrund-Prozesse der Updatesperre: „{x[:60]}“ ist kein Prozessname (Platzhalter * erlaubt).")
+    return "\n".join(dict.fromkeys(parts))
+
+
+def is_background(name, patterns=None):
+    n = str(name or "").lower()
+    if n and not n.endswith(".exe"):
+        n += ".exe"
+    pats = background_patterns() if patterns is None else patterns
+    return any(fnmatch.fnmatchcase(n, p if p.endswith((".exe", "*")) else p + ".exe") for p in pats)
 
 
 def is_exempt(wid, patterns=None):
@@ -220,9 +249,12 @@ def program_dirs(live, inventory_rows=()):
     return dirs
 
 
-def busy_procs(procs, dirs, names):
-    """Processes (dicts n/p/s from the client) of the user sessions that belong to the program."""
+def busy_procs(procs, dirs, names, background=None):
+    """Processes (dicts n/p/s from the client) of the user sessions that belong to the program.
+    2.68.11: background helpers (setting) found only by the program folder do not count; a process name entered in
+    the package always counts."""
     want = {_proc_key(n) for n in names if n}
+    bg = background_patterns() if background is None else background
     hits = []
     for pr in procs or []:
         if not isinstance(pr, dict):
@@ -234,7 +266,11 @@ def busy_procs(procs, dirs, names):
             continue
         n = str(pr.get("n") or "")
         path = str(pr.get("p") or "").replace("/", "\\").lower()
-        if _proc_key(n) in want or any(path.startswith(d + "\\") for d in dirs):
+        in_dir = any(path.startswith(d + "\\") for d in dirs)
+        if in_dir and _proc_key(n) not in want and is_background(n, bg):
+            _count("background_ignored")  # 2.68.11: diagnostic package
+            continue
+        if _proc_key(n) in want or in_dir:
             if n not in hits:
                 hits.append(n)
     return hits
