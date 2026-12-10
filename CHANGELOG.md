@@ -2,6 +2,11 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.68.10 (10.12.2026)
+- **Diagnostic package - new file nicht_aktualisiert.json:** the cases of the last days (runtime 10 x64 "No available upgrade found", runtime 8 "Bereits installiert ... 9.0.23") ended as success/skipped and never appeared in fehlgeschlagen.json. The new file lists targets (newest per computer and program, max. 200) that ended as success or skipped while the inventory still shows the program outdated, with the output tail and every installed version of the program on that computer (name, version, architecture by name and registry, uninstall key, mapping, latest) - anonymized like the failed ones.
+- Help (de/en)
+- **Self-test:** nicht_aktualisiert.json - listed while outdated, installed versions with architecture, output, anonymized, gone after the update
+
 ## pocketknife-2.68.9 (10.12.2026)
 - **Fixed: "already installed" took another program version for the package's one:** the check before an installation (detect name, e.g. "Microsoft Windows Desktop Runtime - * (x64)") used the first matching uninstall entry. With runtimes 6, 7, 8, 9 and 10 side by side the runtime 8 package from the winget cache found a hidden part of runtime 9 (internal version 72.92.61674) and reported "Bereits installiert", while runtime 8.0.25 stayed outdated. Now visible entries count first (hidden SystemComponent entries only when nothing else matches), then those with the same major version as wanted, and of them the newest. Same for the 32-bit update from the cache. Applies to all existing packages at once; no exception for odd version strings
 - **Diagnostic package:** number of targets skipped as "already installed"
