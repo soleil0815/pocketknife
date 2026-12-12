@@ -14283,6 +14283,26 @@ def _():
     js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "app.js"), encoding="utf-8").read()
     assert "inputs.inuse_background = h('textarea'" in js
 
+@test("2.68.12 notification: no answer from the display script in a locked or disconnected session (Remote Desktop) is no warning 'PowerShell restricted' - Windows keeps the message in the history")
+def _():
+    from app import pslint, toast
+    r = toast.results("PK_TOAST:res:IHOME\\Micha:16\nPK_TOAST:res:FIRMA\\anna:13\n")
+    assert r[0][0] == "IHOME\\Micha" and r[0][1] is True and "gesperrt oder getrennt" in r[0][2]
+    assert r[1][1] is False and "Richtlinie" in r[1][2]
+    s = toast.SEND_PS
+    assert "if ($ustate[$users[$k - 1]] -eq 'locked' -or $ustate[$users[$k - 1]] -eq 'disconnected')" in s
+    assert s.index("$ustate = @{}") < s.index("PK_TOAST:res:' + $users[$k - 1] + ':16'")
+    assert pslint.check(s) == [] and "try {" not in s.split("$ustate = @{}")[0].split("Name='LogonUI.exe'")[1]
+    script, _d = toast.build_send_script([("installed", "WinSCP", "6.5")])
+    pw = os.environ.get("PK_PWSH")
+    if pw and os.path.exists(pw):
+        import subprocess
+        chk = ("$e = $null; $null = [System.Management.Automation.Language.Parser]::ParseInput($env:PKS, [ref]$null, [ref]$e); "
+               "if ($e) { $e | ForEach-Object { $_.Message } } else { 'PARSE-OK' }")
+        r = subprocess.run([pw, "-NoProfile", "-NonInteractive", "-Command", chk], capture_output=True, text=True, timeout=60,
+                           env={**os.environ, "PKS": script})
+        assert "PARSE-OK" in r.stdout, r.stdout + r.stderr
+
 
 
 def main():

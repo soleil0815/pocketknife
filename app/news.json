@@ -2,6 +2,18 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.68.12",
+   "date": "2026-12-12",
+   "items": [
+    {
+     "kind": "fixed",
+     "audience": "admin",
+     "de": "Benachrichtigungen: Bei gesperrter oder getrennter Sitzung (z. B. Remotedesktop) steht im Protokoll keine Warnung „PowerShell eingeschränkt“ mehr – die Meldung landet ja im Benachrichtigungsverlauf.",
+     "en": "Notifications: a locked or disconnected session (e.g. Remote Desktop) no longer causes the warning “PowerShell restricted” in the log – the message is kept in the notification history."
+    }
+   ]
+  },
+  {
    "version": "2.68.11",
    "date": "2026-12-10",
    "items": [

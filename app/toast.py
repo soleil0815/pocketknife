@@ -143,6 +143,30 @@ $users = @(Get-CimInstance Win32_Process -Filter "Name='explorer.exe'" | ForEach
     $nm
   } } | Sort-Object -Unique)
 if (-not $users) { 'PK_TOAST:nouser'; return }
+# 2.68.12: session state per user - in a locked or disconnected session (Remote Desktop) the display script may not
+# answer although Windows keeps the message in the notification history; that is no restriction (no warning)
+$pkLui = @(Get-CimInstance Win32_Process -Filter "Name='LogonUI.exe'" -ErrorAction SilentlyContinue | ForEach-Object { [int]$_.SessionId })
+$pkQ = @{}
+$pkQo = @()
+$pkQe = Join-Path $env:SystemRoot 'System32\quser.exe'
+if (Test-Path -LiteralPath $pkQe) { $pkQo = @(& $pkQe 2>$null) }
+$pkIp = -1
+if ($pkQo.Count) { $pkIp = ("" + $pkQo[0]).IndexOf(' ID ') }
+foreach ($l in @($pkQo | Select-Object -Skip 1)) {
+  $t = "" + $l
+  if ($pkIp -gt 4 -and $t.Length -gt $pkIp) { $t = $t.Substring($pkIp - 4) }
+  if ($t -match '^\s*(\d+)\s+(\S+)') { $pkQ[[int]$matches[1]] = $matches[2] }
+}
+$ustate = @{}
+foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='explorer.exe'" -ErrorAction SilentlyContinue)) {
+  $o = Invoke-CimMethod -InputObject $p -MethodName GetOwner -ErrorAction SilentlyContinue
+  if (-not $o.User) { continue }
+  $nm = $o.Domain + '\' + $o.User
+  $sid = [int]$p.SessionId
+  $s = 'active'
+  if ("" + $pkQ[$sid] -match '^(Disc|Getr|D.co|Desc|Disco)') { $s = 'disconnected' } elseif ($pkLui -contains $sid) { $s = 'locked' }
+  if ($ustate[$nm] -ne 'active') { $ustate[$nm] = $s }
+}
 # Icon under "Program Files" (only administrators may write - no user can swap it beforehand)
 $dir = Join-Path $env:ProgramFiles 'PocketKnife'
 New-Item -ItemType Directory -Path $dir -Force | Out-Null
@@ -256,7 +280,11 @@ try {
     } elseif ($ti -and $ti.LastTaskResult -ne 0 -and $ti.LastTaskResult -ne 1) {
       'PK_TOAST:res:' + $users[$k - 1] + ':' + $ti.LastTaskResult   # e.g. logon error of the task
     } elseif ($ti) {
-      'PK_TOAST:res:' + $users[$k - 1] + ':13'   # task ended, but the display script never answered
+      if ($ustate[$users[$k - 1]] -eq 'locked' -or $ustate[$users[$k - 1]] -eq 'disconnected') {
+        'PK_TOAST:res:' + $users[$k - 1] + ':16'   # 2.68.12: no answer, but the session was locked/disconnected
+      } else {
+        'PK_TOAST:res:' + $users[$k - 1] + ':13'   # task ended, but the display script never answered
+      }
     }
   }
   # Remove leftover feedback older than 30 minutes (earlier aborts) - running ones of other messages stay
@@ -434,6 +462,8 @@ RESULT_TEXT = {
     2: (False, "von Windows nicht angezeigt – Benachrichtigungen für den Benutzer aus, „Nicht stören“ an oder per "
                "Richtlinie abgeschaltet"),
     14: (False, "Rückmeldung nicht lesbar – das Benutzerkonto ließ sich nicht auflösen (z. B. Entra-ID-/lokales Konto)"),
+    16: (True, "an Windows übergeben – die Sitzung war gesperrt oder getrennt (z. B. Remotedesktop), daher keine "
+               "Rückmeldung; die Benachrichtigung steht im Benachrichtigungsverlauf"),
     13: (False, "Anzeigeskript ist beim Benutzer nicht gestartet – PowerShell ist dort per Richtlinie eingeschränkt "
                 "(Softwareeinschränkung/SRP, AppLocker/WDAC oder Ausführungsrichtlinie). Skripte aus „C:\\Program Files\\PocketKnife“ zulassen."),
     15: (False, "nicht angezeigt – eine Gruppenrichtlinie erlaubt auf diesem Computer nur signierte bzw. keine PowerShell-Skripte "
@@ -446,11 +476,17 @@ RESULT_TEXT = {
 }
 
 
+RESULT_COUNTS: dict = {}  # 2.68.12: results by code since start - diagnostic package
+_rc_lock = threading.Lock()
+
+
 def results(out):
     """[(user, ok, text)] from the feedback per logged-on user."""
     res = []
     for u, code in re.findall(r"PK_TOAST:res:(.+):(-?\d+)\s*$", out or "", re.M):
         code = int(code)
+        with _rc_lock:
+            RESULT_COUNTS[code] = RESULT_COUNTS.get(code, 0) + 1
         ok, text = RESULT_TEXT.get(code, (False, f"Aufgabe endete mit Code {code} (0x{code & 0xFFFFFFFF:08X})"))
         res.append((u.strip(), ok, text))
     return res
