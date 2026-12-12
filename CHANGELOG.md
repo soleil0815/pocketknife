@@ -2,6 +2,12 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.68.12 (12.12.2026)
+- **Notification - no false warning for locked or disconnected sessions:** the log said "Anzeigeskript ist beim Benutzer nicht gestartet – PowerShell ist dort per Richtlinie eingeschränkt" for a user whose Remote Desktop session on a server was disconnected or locked, although Windows kept the message in the notification history. The send script now reads the session state per user (LogonUI.exe in the session = locked, quser "Disc/Getrennt" = disconnected, same rules as the computer view); without an answer from such a session the result is the note "an Windows übergeben – Sitzung gesperrt oder getrennt" (code 16, no warning). The warning stays for active sessions
+- **Diagnostic package:** notification results per code since start
+- Help (de/en)
+- **Self-test:** result 16 counts as shown with its text, 13 stays a warning, order in the send script, pslint, PowerShell parser for the built script
+
 ## pocketknife-2.68.11 (10.12.2026)
 - **Update lock - background helpers do not count as open:** Adobe Reader updates were postponed again and again because `AdobeCollabSync.exe` (in the Reader folder) also runs while Reader is closed. New setting "Hintergrund-Prozesse" (Settings → Packages & repository → Installations): process names with `*`, preset `AdobeCollabSync.exe`, `AdobeARM.exe`, `AdobeARMHelper.exe`, `*Updater.exe`, `*Update.exe`, `jusched.exe`. Such a process found only by the program folder is ignored; a process name entered in the package always counts. Validated (no bare `*`, no paths)
 - **Diagnostic package:** number of background patterns and how often a helper was ignored (since start)

@@ -693,6 +693,8 @@ def _inuse(since):
                                       "AND finished_at >= ?", (inuse.PREFIX + "%", since), 0),
         "packages_with_in_use_procs": db.val("SELECT COUNT(*) FROM packages WHERE COALESCE(in_use_procs, '') <> ''", default=0),
         "packages_in_use_ignore": db.val("SELECT COUNT(*) FROM packages WHERE in_use_ignore=1", default=0),
+        # 2.68.12: Windows notifications - results by code since start (16 = session locked/disconnected, 13 = no answer)
+        "notification_results_since_start": {str(k): v for k, v in sorted(__import__("app.toast", fromlist=["RESULT_COUNTS"]).RESULT_COUNTS.items())},
         # 2.64.0: break check only for packages switched on
         "packages_break_check_on": db.val("SELECT COUNT(*) FROM packages WHERE COALESCE(integrity_check, 0) = 1", default=0),
         "packages_break_check_off": db.val("SELECT COUNT(*) FROM packages WHERE COALESCE(integrity_check, 0) = 0", default=0),
@@ -1064,7 +1066,7 @@ Dateien
                        nach Rückfrage gelöschte Dateien aus Paketordnern, Anzahl zusätzlicher Dateitypen,
                        Pakete mit ein- bzw. ausgeschalteter Bruchprüfung,
                        vom Dateiserver beendete und erneuerte SMB-Sitzungen,
-                       Pakete mit Benachrichtigung immer/nie, ein- und ausgeschaltete Ausnahmen,
+                       Pakete mit Benachrichtigung immer/nie, Ergebnisse der Benachrichtigungen je Code seit dem Start, ein- und ausgeschaltete Ausnahmen,
                        Hinweise zu eigenem PowerShell-Code (Prüfungen, Funde je Art inkl.
                        Select-Object -First – nie der Code),
                        abgestürzte Programme in Schritten/Tools (Anzahl, davon „Fenster als SYSTEM“,
