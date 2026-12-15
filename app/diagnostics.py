@@ -931,6 +931,8 @@ def _inventory_info(since, an):
           "targets_already_installed": v("SELECT COUNT(*) FROM deployment_targets WHERE output LIKE '%Bereits installiert:%'"),
           # 2.68.7: cache entries that also hold the 32-bit installer
           "cache_entries_with_x86": v("SELECT COUNT(*) FROM winget_cache WHERE COALESCE(x86_file, '') != ''"),
+          # 2.68.13: cache checks started right after a new winget catalog (since start)
+          "cache_checks_after_catalog": dict(__import__("app.scheduler", fromlist=["AFTER_INDEX"]).AFTER_INDEX),
           # 2.68.7: winget IDs for one architecture replaced by their common ID (e.g. ...DesktopRuntime.8.x86)
           "winget_ids_superseded_arch": len(__import__("app.winget", fromlist=["SUPERSEDED"]).SUPERSEDED),
           # 2.68.6: programs (winget IDs) installed as 32-bit and 64-bit on one computer (e.g. .NET Desktop Runtime)
@@ -1089,7 +1091,7 @@ Dateien
   update_status.json   Update-Status: Microsoft-Abgleich, Stände je Status, Office-Installationen je Produkt/Kanal/Version
                        leistung.json enthält außerdem: Dauer jeder Seite seit dem Start, Größe der Scan-Ergebnisse je Bereich,
                        Datenbank je Tabelle, Fernsitzungen, Hintergrundaufgaben und tägliche Läufe (mit Fehlern)
-  inventar.json        Scan-Fehler je Bereich, winget-Zuordnung (mit winget-Cache-Einträgen und solchen mit Upgrade-Schaltern bzw. eigenen Schritten bzw. Entfernen einer anderen Installationsart, Programmen, die auf einem Rechner doppelt installiert sind, vom Installer zurückgelassenen und beendeten Programmen, über den Hersteller zugeordneten Programmen, dem letzten Neuabgleich nach einem Update, Programmen mit 32- und 64-Bit-Fassung auf einem Rechner, abgelösten winget-IDs je Architektur, Cache-Einträgen mit 32-Bit-Installer, als „bereits installiert“ übersprungenen Zielen, veralteten Programmen mit einem oder mehreren eigenen Paketen, winget-Zeitplänen mit/ohne eigene Pakete und zurückgesetzten Verläufen), Clients (PowerShell-Version, Sprachmodus, winget, Edition,
+  inventar.json        Scan-Fehler je Bereich, winget-Zuordnung (mit winget-Cache-Einträgen und solchen mit Upgrade-Schaltern bzw. eigenen Schritten bzw. Entfernen einer anderen Installationsart, Programmen, die auf einem Rechner doppelt installiert sind, vom Installer zurückgelassenen und beendeten Programmen, über den Hersteller zugeordneten Programmen, dem letzten Neuabgleich nach einem Update, Programmen mit 32- und 64-Bit-Fassung auf einem Rechner, abgelösten winget-IDs je Architektur, Cache-Einträgen mit 32-Bit-Installer, Cache-Prüfungen direkt nach neuem winget-Katalog, als „bereits installiert“ übersprungenen Zielen, veralteten Programmen mit einem oder mehreren eigenen Paketen, winget-Zeitplänen mit/ohne eigene Pakete und zurückgesetzten Verläufen), Clients (PowerShell-Version, Sprachmodus, winget, Edition,
                        ESU, Entra/MDM, Virtualisierung, Office Klick-und-Los, Secure Boot, SMB1 … – nur Anzahlen),
                        Gruppenrichtlinien-Verlauf und gpresult seit dem Start (Aufrufe, Fehler, Dauer, Auswertungsqualität),
                        Tools (je Typ, gpupdate-Zeilen ohne Antwort)

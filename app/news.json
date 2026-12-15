@@ -2,6 +2,18 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.68.13",
+   "date": "2026-12-15",
+   "items": [
+    {
+     "kind": "improved",
+     "audience": "admin",
+     "de": "Der winget-Cache holt neue Versionen sofort nach jedem neuen winget-Katalog – und der Katalog wird alle 6 statt alle 24 Stunden geladen. Neue Versionen sind so in Stunden im Cache statt in bis zu zwei Tagen.",
+     "en": "The winget cache fetches new versions right after every new winget catalog – and the catalog is loaded every 6 instead of 24 hours. New versions reach the cache in hours instead of up to two days."
+    }
+   ]
+  },
+  {
    "version": "2.68.12",
    "date": "2026-12-12",
    "items": [

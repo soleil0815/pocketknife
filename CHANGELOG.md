@@ -2,6 +2,13 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.68.13 (15.12.2026)
+- **winget cache follows the catalog right away:** catalog and cache were checked independently once a day each, so a new version (Google Chrome 159.0.8154.59) could take up to two days to reach the cache – the cache said "Aktuell" with 157.0.8103.79 and the computers updated via winget from the internet in the meantime. After every new catalog POCKET KNIFE now checks the cache entries whose version the catalog has newer (or that have no version yet; superseded IDs left out) at once, if the automatic cache check is on
+- **winget catalog every 6 hours instead of 24 (default):** an unchanged old default of 24 hours is switched once; a value set by hand stays
+- **Diagnostic package:** cache checks started by a new catalog and their entries (since start)
+- Help (de/en)
+- **Self-test:** newer / same / superseded / without version, only with the automatic check, started in the background after the catalog, default and one-time switch of the interval
+
 ## pocketknife-2.68.12 (12.12.2026)
 - **Notification - no false warning for locked or disconnected sessions:** the log said "Anzeigeskript ist beim Benutzer nicht gestartet – PowerShell ist dort per Richtlinie eingeschränkt" for a user whose Remote Desktop session on a server was disconnected or locked, although Windows kept the message in the notification history. The send script now reads the session state per user (LogonUI.exe in the session = locked, quser "Disc/Getrennt" = disconnected, same rules as the computer view); without an answer from such a session the result is the note "an Windows übergeben – Sitzung gesperrt oder getrennt" (code 16, no warning). The warning stays for active sessions
 - **Diagnostic package:** notification results per code since start

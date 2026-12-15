@@ -14303,6 +14303,56 @@ def _():
                            env={**os.environ, "PKS": script})
         assert "PARSE-OK" in r.stdout, r.stdout + r.stderr
 
+@test("2.68.13 winget cache follows the catalog: after a new catalog the entries with a newer version are checked right away; catalog every 6 hours by default")
+def _():
+    import inspect
+    import sqlite3 as _sq
+    from app import scheduler, winget, wingetcache
+    ip = winget.index_path()
+    old_idx = open(ip, "rb").read() if os.path.exists(ip) else None
+    old_auto = db.setting("winget_cache_auto")
+    old_bg = scheduler._bg
+    calls = []
+    try:
+        os.makedirs(os.path.dirname(ip), exist_ok=True)
+        if os.path.exists(ip):
+            os.remove(ip)
+        con = _sq.connect(ip)
+        con.execute("CREATE TABLE packages(rowid INTEGER PRIMARY KEY, id TEXT, name TEXT, moniker TEXT, latest_version TEXT, arp_min_version TEXT, arp_max_version TEXT, hash BLOB)")
+        con.execute("CREATE TABLE norm_names2(norm_name TEXT, package INT64)")
+        con.execute("CREATE TABLE norm_publishers2(norm_publisher TEXT, package INT64)")
+        for rid, pid, ver in ((1, "Test.Chrome2613", "159.0.8154.59"), (2, "Test.Same2613", "1.0"), (3, "Test.Rt2613", "8.0.34"),
+                              (4, "Test.Rt2613.x86", "8.0.25")):
+            con.execute("INSERT INTO packages(rowid, id, name, latest_version) VALUES(?, ?, ?, ?)", (rid, pid, pid, ver))
+        con.commit(); con.close()
+        assert winget.load()
+        now = util.now()
+        ids = {}
+        for wid, ver in (("Test.Chrome2613", "157.0.8103.79"), ("Test.Same2613", "1.0"), ("Test.Rt2613.x86", "8.0.25"), ("Test.New2613", None)):
+            ids[wid] = db.ex("INSERT INTO winget_cache(winget_id, version, arch, created_at) VALUES(?, ?, 'x64', ?)", (wid, ver, now))
+        got = set(wingetcache.newer_in_index())
+        assert ids["Test.Chrome2613"] in got and ids["Test.Same2613"] not in got and ids["Test.Rt2613.x86"] not in got
+        scheduler._bg = lambda key, fn, again=False: calls.append((key, again))
+        db.set_setting("winget_cache_auto", 0)
+        assert scheduler.after_index() == 0 and not calls
+        db.set_setting("winget_cache_auto", 1)
+        assert scheduler.after_index() >= 1 and calls[-1] == ("wingetcache", True)
+        src = inspect.getsource(winget.refresh)
+        assert src.index("install_msix(tmp)") < src.index("scheduler.after_index()")
+        assert db.DEFAULT_SETTINGS["winget_refresh_hours"] == 6
+        dsrc = inspect.getsource(db.init)
+        assert "UPDATE settings SET value='6' WHERE key='winget_refresh_hours' AND value='24'" in dsrc and "winget_refresh_6h_26813" in dsrc
+    finally:
+        scheduler._bg = old_bg
+        db.set_setting("winget_cache_auto", old_auto)
+        db.ex("DELETE FROM winget_cache WHERE winget_id LIKE 'Test.%2613%'")
+        if os.path.exists(ip):
+            os.remove(ip)
+        if old_idx is not None:
+            with open(ip, "wb") as fh:
+                fh.write(old_idx)
+        winget.load()
+
 
 
 def main():

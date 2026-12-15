@@ -21,7 +21,7 @@ import urllib.parse
 import urllib.request
 import zlib
 
-from . import config, db, pklog, proxy, remote, util
+from . import config, db, pklog, proxy, remote, util, winget
 
 BASE = "https://cdn.winget.microsoft.com/cache"
 ARCHS = {"x64": "x64 (64 Bit)", "x86": "x86 (32 Bit)", "arm64": "ARM64"}
@@ -1268,6 +1268,19 @@ def refresh_entry(eid, force=False, user=None):
                   (proxy.safe_error(ex)[:500], now, eid))
             pklog.warn("winget", f"winget-Cache: {e['winget_id']}: {proxy.safe_error(ex)}", user=user)
         return entry(eid)
+
+
+def newer_in_index():
+    """2.68.13: IDs (cache entry ids) whose winget ID has a newer version in the loaded catalog than the cache holds,
+    or that have no version yet. Superseded IDs (2.68.7) are left out."""
+    out = []
+    for e in entries():
+        p = winget.package(e["winget_id"])
+        if not p or winget.superseded_by(p):
+            continue
+        if not e["version"] or (p.get("latest") and util.vcmp(p["latest"], e["version"]) > 0):
+            out.append(e["id"])
+    return out
 
 
 def refresh_all(user=None, ids=None, force=False):
