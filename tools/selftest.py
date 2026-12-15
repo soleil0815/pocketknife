@@ -10128,7 +10128,9 @@ def _():
     doc = {"DocumentTracking": {"InitialReleaseDate": ago(30) + "T08:00:00Z"},
            "Vulnerability": [{"Remediations": [{"FixedBuild": "10.0.26100.7000"}, {"FixedBuild": "10.0.20348.3900"}, {"FixedBuild": "x"}]},
                              {"Remediations": [{"FixedBuild": "10.0.26100.6990"}, {"Description": {"Value": "KB1"}}]}]}
-    assert us.parse_cvrf(doc) == {26100: (7000, ago(30)), 20348: (3900, ago(30))}
+    # without product data a fixed build counts for client and server (2.68.14: own reference line per server)
+    assert us.parse_cvrf(doc) == {"26100": (7000, ago(30)), "26100-server": (7000, ago(30)), "20348": (3900, ago(30)),
+                                  "20348-server": (3900, ago(30))}
     old_refs = db.q("SELECT * FROM update_refs")
     db.ex("DELETE FROM update_refs")
     calls = []
@@ -14352,6 +14354,81 @@ def _():
             with open(ip, "wb") as fh:
                 fh.write(old_idx)
         winget.load()
+
+
+@test("2.68.14 Windows Server 2025 has its own patch level on build 26100 since January 2026 (26100.32230+): Windows 11 24H2 is compared only with client patch levels, servers with server patch levels (MSRC by product, own environment, one-time cleanup); lifecycle 26H1/26H2")
+def _():
+    import datetime as _dt
+    import inspect
+    from app import updstatus as us
+    today = _dt.date.today()
+    ago = lambda d: (today - _dt.timedelta(days=d)).isoformat()  # noqa: E731
+    # CVRF as Microsoft publishes it: remediations carry ProductIDs, the ProductTree names them
+    doc = {"DocumentTracking": {"InitialReleaseDate": ago(30) + "T07:00:00Z"},
+           "ProductTree": {"Branch": [{"Items": [{"Items": [{"ProductID": "12390", "Value": "Windows 11 Version 24H2 for x64-based Systems"},
+                                                            {"ProductID": "12436", "Value": "Windows Server 2025"}]}]}],
+                           "FullProductName": [{"ProductID": "12437", "Value": "Windows Server 2025 (Server Core installation)"},
+                                               {"ProductID": "12389", "Value": "Windows 11 Version 24H2 for ARM64-based Systems"},
+                                               {"ProductID": "11931", "Value": "Windows Server 2019"},
+                                               {"ProductID": "11929", "Value": "Windows 10 Version 1809 for x64-based Systems"},
+                                               {"ProductID": "99", "Value": "Microsoft Office LTSC 2024"}]},
+           "Vulnerability": [{"Remediations": [
+               {"ProductID": ["12436", "12437"], "FixedBuild": "10.0.26100.34029", "SubType": "Security Update"},
+               {"ProductID": ["12436"], "FixedBuild": "10.0.26100.33950", "SubType": "Security Hotpatch Update"},
+               {"ProductID": ["12389", "12390"], "FixedBuild": "10.0.26100.10248", "SubType": "Security Update"},
+               {"ProductID": ["11931", "11929"], "FixedBuild": "10.0.17763.9200"},
+               {"ProductID": ["99"], "FixedBuild": "10.0.20348.1"}]}]}
+    got = us.parse_cvrf(doc)
+    assert got["26100"] == (10248, ago(30)) and got["26100-server"] == (34029, ago(30)), got
+    assert got["17763"] == (9200, ago(30)) and got["17763-server"] == (9200, ago(30)), "shared build: both lines"
+    assert got["20348"] == (1, ago(30)) and got["20348-server"] == (1, ago(30)), "no Windows product named: both lines as before"
+    assert us.win_key(26100, True) == "26100-server" and us.win_key("26100", False) == "26100"
+    old = db.q("SELECT * FROM update_refs")
+    ids = []
+    try:
+        db.ex("DELETE FROM update_refs")
+        calls = []
+
+        def get(url):
+            calls.append(url)
+            if url == us.MSRC_UPDATES:
+                return {"value": [{"InitialReleaseDate": ago(30), "CvrfUrl": "https://api.msrc.microsoft.com/cvrf/v3.0/cvrf/x"}]}
+            return doc
+        assert us.fetch_msrc(get=get) == 3, "number of builds, not of lines"
+        mk = lambda name, osn, build, extra: ids.append(db.ex(  # noqa: E731
+            "INSERT INTO computers(name, os_name, os_build, os_display_version, extra) VALUES(?,?,?,?,?)",
+            (name, osn, build, "24H2", json.dumps(extra))))
+        mk("SRV-26814", "Microsoft Windows Server 2025 Standard", "26100.34029", {"os_edition": "ServerStandard", "product_type": 3})
+        mk("W11-26814", "Microsoft Windows 11 Enterprise", "26100.10248", {"os_edition": "Enterprise", "product_type": 1})
+        mk("W11ALT-26814", "Microsoft Windows 11 Enterprise", "26100.10100", {"os_edition": "Enterprise", "product_type": 1})
+        mk("SRVALT-26814", "Microsoft Windows Server 2025 Standard", "26100.33822", {"os_edition": "ServerStandard", "product_type": 3})
+        r = {n: us.evaluate(i) for n, i in zip(("srv", "w11", "w11alt", "srvalt"), ids)}
+        assert r["w11"]["win"] == "aktuell", r["w11"]
+        assert r["srv"]["win"] == "aktuell", r["srv"]
+        assert r["w11alt"]["win"] == "veraltet" and "aktuell ist 26100.10248" in r["w11alt"]["info"], r["w11alt"]
+        assert r["srvalt"]["win"] == "veraltet" and "aktuell ist 26100.34029" in r["srvalt"]["info"], r["srvalt"]
+        # the environment alone (without Microsoft): a Server 2025 must not raise the target of Windows 11
+        db.ex("DELETE FROM update_refs")
+        db.ex("INSERT INTO update_refs(kind, key, value, released, source) VALUES('win', '26100', '10248', ?, 'env')", (ago(30),))
+        db.ex("INSERT INTO update_refs(kind, key, value, released, source) VALUES('win', '26100-server', '34029', ?, 'env')", (ago(30),))
+        us.evaluate_all()
+        assert db.val("SELECT win_update FROM computers WHERE id=?", (ids[1],)) == "aktuell"
+        assert not db.val("SELECT 1 FROM update_refs WHERE kind='win' AND key='26100' AND CAST(value AS INTEGER) >= 32230")
+        # one-time cleanup of the mixed reference in existing databases
+        src = inspect.getsource(db.init)
+        assert "DELETE FROM update_refs WHERE kind='win' AND key='26100' AND CAST(value AS INTEGER) >= 32230" in src and "upd_server_split_26814" in src
+        # lifecycle of the new feature updates (learn.microsoft.com/lifecycle)
+        w = {"family": "Windows 11", "server": False, "ltsc": False, "edition": "Professional", "enterprise": False, "build": 26200}
+        assert us.windows_end(dict(w, version="26H2")) == "2028-10-10" and us.windows_end(dict(w, version="26H2", enterprise=True)) == "2029-10-09"
+        assert us.windows_end(dict(w, version="26H1")) == "2028-03-14" and us.windows_end(dict(w, version="26H1", enterprise=True)) == "2029-03-13"
+    finally:
+        for i in ids:
+            db.ex("DELETE FROM inventory_data WHERE computer_id=?", (i,))
+            db.ex("DELETE FROM computers WHERE id=?", (i,))
+        db.ex("DELETE FROM update_refs")
+        for row in old:
+            db.ex("INSERT OR IGNORE INTO update_refs(kind, key, value, released, source) VALUES(?,?,?,?,?)",
+                  (row["kind"], row["key"], row["value"], row["released"], row["source"]))
 
 
 

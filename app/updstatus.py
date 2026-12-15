@@ -56,6 +56,8 @@ WIN_CLIENT_END = {
     ("Windows 11", "23H2"): ("2025-11-11", "2026-11-10"),
     ("Windows 11", "24H2"): ("2026-10-13", "2027-10-12"),
     ("Windows 11", "25H2"): ("2027-10-12", "2028-10-10"),
+    ("Windows 11", "26H1"): ("2028-03-14", "2029-03-13"),   # 2.68.14: only preinstalled on new devices (Arm)
+    ("Windows 11", "26H2"): ("2028-10-10", "2029-10-09"),
     ("Windows 10", "22H2"): ("2025-10-14", "2025-10-14"),
 }
 WIN10_LAST = "2025-10-14"          # every Windows 10 feature update (non-LTSC) ended at the latest with 22H2
@@ -143,6 +145,16 @@ def windows_info(c):
             "ubr": int(m.group(2)) if m.group(2) else None, "server": server, "edition": edition,
             "ltsc": bool(re.search(r"(?i)enterprises(n|eval)?$", edition)),  # EnterpriseS, IoTEnterpriseS, EnterpriseSN
             "enterprise": bool(re.match(r"(?i)(enterprise|education|iotenterprise|servers?)", edition)) or not edition}
+
+
+# 2.68.14: since January 2026 Windows Server 2025 has its own patch level (UBR) on build 26100 (26100.32230 and later,
+# KB5073379), while Windows 11 24H2 stays on 26100.7xxx-10xxx. A reference per build alone made every Windows 11 24H2
+# "veraltet" (target = the Server 2025 UBR) - so Windows Server gets its own reference line per build.
+
+
+def win_key(build, server):
+    """Reference key of a Windows build: "26100" (client) or "26100-server"."""
+    return f"{int(build)}-server" if server else str(int(build))
 
 
 def esu_info(w):
@@ -414,7 +426,7 @@ def evaluate(cid):
     if w:
         end = windows_end(w)
         if w["ubr"] is not None:
-            note_ref("win", w["build"], w["ubr"])
+            note_ref("win", win_key(w["build"], w["server"]), w["ubr"])
         yr, _esu_end = esu_info(w)
         de_end = ".".join(reversed(end.split("-"))) if end else ""
         # whole sentences (one template each) - so the interface can translate them
@@ -427,7 +439,7 @@ def evaluate(cid):
             else:
                 info = f"Support endete am {de_end}"
         else:
-            win, tgt = _compare("win", w["build"], w["ubr"])
+            win, tgt = _compare("win", win_key(w["build"], w["server"]), w["ubr"])
             if tgt:
                 if yr > 0:
                     info = f"ESU Jahr {yr} bis {de_end}; {w['build']}.{w['ubr']} – aktuell ist {w['build']}.{tgt}"
@@ -466,7 +478,7 @@ def evaluate_all():
         c = db.q1("SELECT * FROM computers WHERE id=?", (cid,))
         w = windows_info(c)
         if w and w["ubr"] is not None:
-            note_ref("win", w["build"], w["ubr"])
+            note_ref("win", win_key(w["build"], w["server"]), w["ubr"])
         for o in office_installs(c):
             if o["kind"] != "MSI":
                 note_ref("office", o["channel"], o["version"])
@@ -491,17 +503,51 @@ def _get_json(url, timeout=120):
     return json.loads(data.decode("utf-8-sig"))
 
 
+def _cvrf_products(doc):
+    """ProductID -> product name from the ProductTree (FullProductName and the nested branches)."""
+    out: dict[str, str] = {}
+    tree = doc.get("ProductTree") or {}
+    stack = [tree]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, list):
+            stack.extend(node)
+            continue
+        if not isinstance(node, dict):
+            continue
+        for k in ("FullProductName", "Items", "Branch"):
+            if k in node:
+                stack.append(node[k])
+        pid, name = node.get("ProductID"), node.get("Value")
+        if pid is not None and isinstance(name, str):
+            out[str(pid)] = name
+    return out
+
+
 def parse_cvrf(doc):
-    """{build: (ubr, released)} from one CVRF document (Remediations[].FixedBuild like 10.0.26100.7171)."""
+    """{reference key: (ubr, released)} from one CVRF document (Remediations[].FixedBuild like 10.0.26100.7171).
+    2.68.14: the products of the remediation decide the line - "26100" (Windows client) and/or "26100-server"
+    (Windows Server); without product data both (as before)."""
     rel = str(((doc.get("DocumentTracking") or {}).get("InitialReleaseDate") or ""))[:10] or _today()
-    out: dict[int, tuple[int, str]] = {}
+    names = _cvrf_products(doc)
+    out: dict[str, tuple[int, str]] = {}
     for v in doc.get("Vulnerability") or []:
         for r in v.get("Remediations") or []:
             m = FIXED_RX.match(str(r.get("FixedBuild") or ""))
-            if m:
-                b, u = int(m.group(1)), int(m.group(2))
-                if b not in out or u > out[b][0]:
-                    out[b] = (u, rel)
+            if not m:
+                continue
+            b, u = int(m.group(1)), int(m.group(2))
+            pids = r.get("ProductID") or []
+            prods = [names[str(p)] for p in (pids if isinstance(pids, list) else [pids]) if str(p) in names]
+            win = [n for n in prods if "windows" in n.lower()]
+            if win:
+                lines = {"server" in n.lower() for n in win}
+            else:
+                lines = {True, False}
+            for server in lines:
+                k = win_key(b, server)
+                if k not in out or u > out[k][0]:
+                    out[k] = (u, rel)
     return out
 
 
@@ -511,12 +557,12 @@ def fetch_msrc(months=2, get=None):
     idx = get(MSRC_UPDATES)
     docs = [d for d in (idx.get("value") or []) if d.get("CvrfUrl") and str(d.get("CvrfUrl")).startswith("https://api.msrc.microsoft.com/")]
     docs.sort(key=lambda d: str(d.get("InitialReleaseDate") or ""), reverse=True)
-    builds: dict[int, int] = {}
+    builds: dict[str, int] = {}
     for d in docs[:months]:
-        for b, (u, rel) in parse_cvrf(get(d["CvrfUrl"])).items():
-            note_ref("win", b, u, rel, source="msrc")
-            builds[b] = max(builds.get(b, 0), u)
-    return len(builds)
+        for k, (u, rel) in parse_cvrf(get(d["CvrfUrl"])).items():
+            note_ref("win", k, u, rel, source="msrc")
+            builds[k] = max(builds.get(k, 0), u)
+    return len({k.split("-")[0] for k in builds})
 
 
 def refresh(user="System"):

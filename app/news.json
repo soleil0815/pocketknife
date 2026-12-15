@@ -2,6 +2,24 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.68.14",
+   "date": "2026-12-15",
+   "items": [
+    {
+     "kind": "fixed",
+     "audience": "admin",
+     "de": "Update-Status: Windows 11 24H2 wurde fälschlich als „veraltet“ angezeigt, weil Windows Server 2025 seit Januar 2026 eigene, höhere Patchstände auf demselben Build bekommt. Server und Clients werden jetzt getrennt verglichen.",
+     "en": "Update status: Windows 11 24H2 was wrongly shown as \"outdated\" because Windows Server 2025 has had its own, higher patch levels on the same build since January 2026. Servers and clients are now compared separately."
+    },
+    {
+     "kind": "improved",
+     "audience": "admin",
+     "de": "Supportende für Windows 11 26H2 und 26H1 hinterlegt.",
+     "en": "End of support for Windows 11 26H2 and 26H1 added."
+    }
+   ]
+  },
+  {
    "version": "2.68.13",
    "date": "2026-12-15",
    "items": [
