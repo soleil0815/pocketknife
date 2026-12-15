@@ -694,6 +694,11 @@ def init():
     if not c.execute("SELECT 1 FROM settings WHERE key='winget_refresh_6h_26813'").fetchone():
         c.execute("UPDATE settings SET value='6' WHERE key='winget_refresh_hours' AND value='24'")
         c.execute("INSERT OR IGNORE INTO settings(key, value) VALUES('winget_refresh_6h_26813', '1')")
+    # 2.68.14: Windows Server 2025 patch levels (26100.32230 and later) had landed in the reference of Windows 11 24H2
+    # (key "26100") and made those computers "veraltet" - remove them once; servers get their own line "26100-server"
+    if not c.execute("SELECT 1 FROM settings WHERE key='upd_server_split_26814'").fetchone():
+        c.execute("DELETE FROM update_refs WHERE kind='win' AND key='26100' AND CAST(value AS INTEGER) >= 32230")
+        c.execute("INSERT OR IGNORE INTO settings(key, value) VALUES('upd_server_split_26814', '1')")
     for k, v in DEFAULT_SETTINGS.items():
         c.execute("INSERT OR IGNORE INTO settings(key, value) VALUES(?, ?)", (k, str(v)))
     if not val("SELECT COUNT(*) FROM collections WHERE builtin=1", default=0):

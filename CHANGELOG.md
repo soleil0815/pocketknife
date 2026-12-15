@@ -2,6 +2,12 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.68.14 (15.12.2026)
+- **Fixed: Windows 11 24H2 shown as "veraltet" because of Windows Server 2025:** since January 2026 (KB5073379, OS build 26100.32230) Windows Server 2025 gets its own patch level on build 26100 (December 2026: 26100.34029), while Windows 11 24H2 stays on its own line (December 2026: 26100.10248). The update status kept one reference per build, so the Server 2025 patch level from Microsoft's MSRC data (and from any Server 2025 in the environment) became the target of every Windows 11 24H2 – "26100.10248 – aktuell ist 26100.34029". Windows Server now has its own reference line per build ("26100-server"): MSRC fixed builds are assigned by the products of each remediation (ProductTree), computers by their scan. Existing Server 2025 values in the client reference are removed once
+- **Lifecycle:** Windows 11 26H2 (Home/Pro until 10.10.2028, Enterprise/Education until 09.10.2029) and 26H1 (until 14.03.2028 / 13.03.2029)
+- Help (de/en)
+- **Self-test:** CVRF with products (client, server, shared build, without Windows product), Windows 11 and Server 2025 each current/outdated against their own line, environment only, one-time cleanup, lifecycle 26H1/26H2
+
 ## pocketknife-2.68.13 (15.12.2026)
 - **winget cache follows the catalog right away:** catalog and cache were checked independently once a day each, so a new version (Google Chrome 159.0.8154.59) could take up to two days to reach the cache – the cache said "Aktuell" with 157.0.8103.79 and the computers updated via winget from the internet in the meantime. After every new catalog POCKET KNIFE now checks the cache entries whose version the catalog has newer (or that have no version yet; superseded IDs left out) at once, if the automatic cache check is on
 - **winget catalog every 6 hours instead of 24 (default):** an unchanged old default of 24 hours is switched once; a value set by hand stays
