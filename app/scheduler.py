@@ -324,6 +324,24 @@ def start():
     threading.Thread(target=_loop, name="scheduler", daemon=True).start()
 
 
+AFTER_INDEX = {"runs": 0, "entries": 0}  # 2.68.13: diagnostic package
+
+
+def after_index():
+    """2.68.13: after a new winget catalog - cache entries whose version the catalog has newer are checked right
+    away (not only at the daily cache check). Returns the number of entries started."""
+    from . import wingetcache
+    if not db.setting("winget_cache_auto"):
+        return 0
+    ids = wingetcache.newer_in_index()
+    if not ids:
+        return 0
+    AFTER_INDEX["runs"] += 1
+    AFTER_INDEX["entries"] += len(ids)
+    _bg("wingetcache", lambda: wingetcache.refresh_all(ids=ids), again=True)
+    return len(ids)
+
+
 def run_now(key, user=None):
     if key == "ad":
         _bg("ad", _ad_sync)

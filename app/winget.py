@@ -182,6 +182,11 @@ def refresh(user=None):
                 install_msix(tmp)
                 pklog.info("winget", f"winget-Index aktualisiert ({_idx['count']} Pakete, Format {_idx['schema']}).",
                            user=user)
+                try:
+                    from . import scheduler
+                    scheduler.after_index()  # 2.68.13: new versions in the catalog -> winget cache right away
+                except Exception as e:  # noqa: BLE001 - the index itself is fine
+                    pklog.warn("winget", f"winget-Cache nach dem Katalog nicht angestoßen: {e}")
                 return True
             except Exception as e:
                 last = proxy.safe_error(e)

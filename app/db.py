@@ -334,7 +334,7 @@ DEFAULT_SETTINGS = {
     "integrity_full_enabled": 1, "integrity_full_start": 1, "integrity_full_end": 6, "integrity_full_mbps": 50,
     "toast_enabled": 1, "toast_sender": "Softwareverteilung", "toast_language": "de", "toast_compat": 0,
     "winget_auto_refresh": 1,
-    "winget_refresh_hours": 24,
+    "winget_refresh_hours": 6,  # 2.68.13: 6 instead of 24 - new versions reach the winget cache within hours
     "winget_scope": "machine",
     "winget_bootstrap": 1,
     "winget_bootstrap_folder": "",
@@ -690,6 +690,10 @@ def init():
     for ix in EXTRA_INDEXES:
         c.execute(ix)
     c.execute("DELETE FROM inventory_data WHERE category IN ('video', 'profiles', 'startup')")
+    # 2.68.13: the old default of 24 hours (never changed) becomes the new one of 6 hours - once
+    if not c.execute("SELECT 1 FROM settings WHERE key='winget_refresh_6h_26813'").fetchone():
+        c.execute("UPDATE settings SET value='6' WHERE key='winget_refresh_hours' AND value='24'")
+        c.execute("INSERT OR IGNORE INTO settings(key, value) VALUES('winget_refresh_6h_26813', '1')")
     for k, v in DEFAULT_SETTINGS.items():
         c.execute("INSERT OR IGNORE INTO settings(key, value) VALUES(?, ?)", (k, str(v)))
     if not val("SELECT COUNT(*) FROM collections WHERE builtin=1", default=0):
