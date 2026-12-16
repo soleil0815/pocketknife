@@ -2,6 +2,10 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.68.14-s1 (16.12.2026)
+- **Security update (patch day)** (built automatically): base image, Debian and Python packages brought up to date, rebuilt without cache, self-test and vulnerability scan (Trivy) passed. The program itself is unchanged (program state 2.68.14)
+- Changed (3): `idna` 3.21 → 3.22, `pyyaml` 6.0.4 → 6.0.5, `urllib3` 2.8.0 → 2.8.1
+
 ## pocketknife-2.68.14 (15.12.2026)
 - **Fixed: Windows 11 24H2 shown as "veraltet" because of Windows Server 2025:** since January 2026 (KB5073379, OS build 26100.32230) Windows Server 2025 gets its own patch level on build 26100 (December 2026: 26100.34029), while Windows 11 24H2 stays on its own line (December 2026: 26100.10248). The update status kept one reference per build, so the Server 2025 patch level from Microsoft's MSRC data (and from any Server 2025 in the environment) became the target of every Windows 11 24H2 – "26100.10248 – aktuell ist 26100.34029". Windows Server now has its own reference line per build ("26100-server"): MSRC fixed builds are assigned by the products of each remediation (ProductTree), computers by their scan. Existing Server 2025 values in the client reference are removed once
 - **Lifecycle:** Windows 11 26H2 (Home/Pro until 10.10.2028, Enterprise/Education until 09.10.2029) and 26H1 (until 14.03.2028 / 13.03.2029)
