@@ -2,6 +2,18 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.68.15",
+   "date": "2026-12-16",
+   "items": [
+    {
+     "kind": "fixed",
+     "audience": "admin",
+     "de": "winget-Cache: Python 3.15 galt als „bereits installiert“, weil nur noch der Python Launcher da war. Die Erkennung behält jetzt die Produktlinie (z. B. „Python 3.15*“).",
+     "en": "winget cache: Python 3.15 counted as “already installed” because only the Python Launcher was left. Detection now keeps the product line (e.g. “Python 3.15*”)."
+    }
+   ]
+  },
+  {
    "version": "2.68.14-s1",
    "date": "2026-12-16",
    "items": [

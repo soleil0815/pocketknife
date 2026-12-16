@@ -14430,6 +14430,50 @@ def _():
             db.ex("INSERT OR IGNORE INTO update_refs(kind, key, value, released, source) VALUES(?,?,?,?,?)",
                   (row["kind"], row["key"], row["value"], row["released"], row["source"]))
 
+@test("2.68.15 cache detection keeps the product line: Python 3.15 (package version 3.15.3) is 'Python 3.15*', not 'Python *' - the Python Launcher or Python 3.13 no longer count as 'already installed'")
+def _():
+    from app import deploy, wingetcache
+    assert wingetcache._detect_pattern("Python 3.15", "3.15.3") == "Python 3.15*"
+    assert wingetcache._detect_pattern("Python 3.15 (64-bit)", "3.15.3") == "Python 3.15* (64-bit)"
+    assert wingetcache._detect_pattern("7-Zip 24.09 (x64 edition)", "24.09") == "7-Zip * (x64 edition)"
+    assert wingetcache._detect_pattern("Microsoft Windows Desktop Runtime - 8.0.34 (x64)", "8.0.34") == "Microsoft Windows Desktop Runtime - * (x64)"
+    assert wingetcache._detect_pattern("Foo v2.1.0 Setup", "2.1.0") == "Foo * Setup"
+    assert wingetcache._detect_pattern("Bar 1.2", "1.3.0") == "Bar *", "another version, not a prefix: replaced as before"
+    man = {"PackageIdentifier": "Python.Python.3.15", "PackageVersion": "3.15.3", "PackageName": "Python 3.15",
+           "Installers": [{"Architecture": "x64", "InstallerType": "burn", "Scope": "machine", "InstallerUrl": "https://example.test/p.exe",
+                           "InstallerSha256": "AB" * 32, "InstallerSwitches": {"Custom": "InstallAllUsers=1 PrependPath=1"},
+                           "ProductCode": "{6b860fcb-6f76-490d-b2cf-bb6a0bec5aa7}",
+                           "AppsAndFeaturesEntries": [{"DisplayVersion": "3.15.3150.0"}]}]}
+    p = wingetcache.plan(man, wingetcache.choose(man, "x64", "machine"), "machine")
+    assert p["detect_name"] == "Python 3.15*" and p["detect_version"] == "3.15.3150.0"
+    pw = os.environ.get("PK_PWSH")
+    if not (pw and os.path.exists(pw)):
+        return
+    import subprocess
+    import tempfile
+    det = deploy._detect({"detect_name": p["detect_name"], "version": p["detect_version"]})
+
+    def run(entries):
+        mock = ("function Get-ItemProperty { $r = @(); " + "".join(
+            f"$r += New-Object PSObject -Property @{{ DisplayName = '{n}'; DisplayVersion = '{v}'; SystemComponent = $null }}; "
+            for n, v in entries) + "return $r }\n")
+        with tempfile.TemporaryDirectory() as d:
+            f = os.path.join(d, "x.ps1")
+            with open(f, "w", encoding="utf-8-sig") as fh:
+                fh.write(mock + "& {\n" + det + "\nWrite-Output 'WOULD-INSTALL'\n}\n")
+            r = subprocess.run([pw, "-NoProfile", "-NonInteractive", "-Command",
+                                f"$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'; & '{f}'"],
+                               capture_output=True, text=True, timeout=60)
+        return r.stdout + r.stderr
+    out = run([("Python Launcher", "3.15.3150.0")])  # the computer in question: only the launcher left
+    assert "WOULD-INSTALL" in out and "Bereits" not in out, out
+    out = run([("Python Launcher", "3.15.3150.0"), ("Python 3.13.9 (64-bit)", "3.13.9150.0")])
+    assert "WOULD-INSTALL" in out, out
+    out = run([("Python 3.15.2 (64-bit)", "3.15.2150.0")])
+    assert "WOULD-INSTALL" in out, out
+    out = run([("Python Launcher", "3.15.3150.0"), ("Python 3.15.3 (64-bit)", "3.15.3150.0")])
+    assert "Bereits installiert: Python 3.15.3 (64-bit)" in out and "WOULD-INSTALL" not in out, out
+
 
 
 def main():

@@ -2,6 +2,12 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.68.15 (16.12.2026)
+- **Fixed: winget cache detection too broad when the name only has the product line:** Python 3.15 has no display name in its manifest, so the detection came from the package name "Python 3.15" with the version replaced: "Python *". After Python was uninstalled, the remaining "Python Launcher 3.15.3150.0" matched and the cache package said "Bereits installiert – übersprungen" (also Python 3.13 would have matched). A version in the name that is only the start of the package version (3.15 of 3.15.3) now stays: "Python 3.15*". Names with the full version are unchanged ("7-Zip * (x64 edition)"). Existing cache packages get it at their next cache check
+- **Diagnostic package:** cache packages whose detection keeps the product line
+- Help (de/en)
+- **Self-test:** patterns (product line, full version, v-prefix, other version), plan from the Python 3.15 manifest, the detection in pwsh under Constrained Language: only the launcher / launcher + 3.13 / 3.15.2 install, 3.15.3 is skipped
+
 ## pocketknife-2.68.14-s1 (16.12.2026)
 - **Security update (patch day)** (built automatically): base image, Debian and Python packages brought up to date, rebuilt without cache, self-test and vulnerability scan (Trivy) passed. The program itself is unchanged (program state 2.68.14)
 - Changed (3): `idna` 3.21 → 3.22, `pyyaml` 6.0.4 → 6.0.5, `urllib3` 2.8.0 → 2.8.1
