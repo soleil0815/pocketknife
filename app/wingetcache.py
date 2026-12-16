@@ -1556,8 +1556,9 @@ def step_for(st, c, pkg=None):
         return None  # "Aktualisieren" does not install anything new (like winget upgrade) – not installed: winget decides
     if not os_ok(c or {}, e["min_os"]) or not _arch_ok(c or {}, sw, e["inst_arch"] or e["arch"] or "x64"):
         return None
-    if sw and not _newer(e, sw):
+    if sw and not _newer(e, sw) and not (pkg or {}).get("force"):
         return None  # installed version is not older – never downgrade (winget decides, or "Übersprungen")
+    # 2.68.16: "Erzwingen" by hand - the cache version is installed again even if it is installed already
     try:
         row, cpkg = package_for(e)
     except CacheError:

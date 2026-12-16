@@ -5446,7 +5446,11 @@ async function deployDlg(opt = {}) {
   };
   mode.addEventListener('change', toggle);
   tmode.addEventListener('change', toggle);
-  const form = h('div.form', field('Quelle', mode), pkgRow, stopRow, wRow, field('Ziel', tmode), collRow, pickRow, field('Zeitpunkt', when, 'Leer = sofort starten.'));
+  // 2.68.16: force a new installation - only here, by hand
+  const forceCb = h('input', { type: 'checkbox' });
+  const forceRow = field('Erzwingen', h('label.check', forceCb, ' neu installieren, auch wenn es schon installiert scheint'),
+    'Überspringt die Prüfung „bereits installiert“; winget läuft mit install --force, der winget-Cache installiert seine Version auch über eine gleiche oder neuere. Für Reparaturen und Reste (z. B. nur noch der Python Launcher da). Zeitpläne und Regeln erzwingen nie.');
+  const form = h('div.form', field('Quelle', mode), pkgRow, stopRow, wRow, field('Ziel', tmode), collRow, pickRow, field('Zeitpunkt', when, 'Leer = sofort starten.'), forceRow);
   toggle();
   modal('Software bereitstellen', form, [
     { label: 'Abbrechen' },
@@ -5462,6 +5466,7 @@ async function deployDlg(opt = {}) {
           if (!body.package_ids.length) throw new Error('Bitte mindestens ein Paket auswählen.');
           body.stop_on_fail = stop.checked;
         } else { body.winget_id = wid.value.trim(); body.action = wact.value; }
+        if (forceCb.checked && !(mode.value === 'winget' && wact.value === 'uninstall')) body.force = true;
         // 2.56.0: update lock - a manual deployment does not wait, but says beforehand where the program is open
         if (!body.scheduled_at && body.computer_ids && body.computer_ids.length) {
           const ids = await inUseAsk(body);

@@ -7017,5 +7017,8 @@
  "Prozessnamen (Platzhalter * erlaubt), einer je Zeile: Helfer, die ohne geöffnetes Programmfenster laufen – sie zählen nicht als „geöffnet“. Ab Werk Adobe-Sync/-Updater (AdobeCollabSync.exe läuft auch bei geschlossenem Reader), *Updater.exe, *Update.exe und der Java-Updater. Im Paket eingetragene Prozessnamen zählen immer.": "Process names (wildcard * allowed), one per line: helpers that run without the program window being open – they do not count as “open”. Preset: Adobe sync/updater (AdobeCollabSync.exe also runs while Reader is closed), *Updater.exe, *Update.exe and the Java updater. Process names entered in the package always count.",
  "an Windows übergeben – die Sitzung war gesperrt oder getrennt (z. B. Remotedesktop), daher keine Rückmeldung; die Benachrichtigung steht im Benachrichtigungsverlauf": "handed to Windows – the session was locked or disconnected (e.g. Remote Desktop), hence no feedback; the notification is in the notification history",
  "winget-Cache nach dem Katalog nicht angestoßen: {0}": "winget cache not started after the catalog: {0}",
- "\"detect_name\": ?\"[^\"]*\\d\\*": null
+ "\"detect_name\": ?\"[^\"]*\\d\\*": null,
+ " neu installieren, auch wenn es schon installiert scheint": " install again, even if it seems installed",
+ "Erzwingen": "Force",
+ "Überspringt die Prüfung „bereits installiert“; winget läuft mit install --force, der winget-Cache installiert seine Version auch über eine gleiche oder neuere. Für Reparaturen und Reste (z. B. nur noch der Python Launcher da). Zeitpläne und Regeln erzwingen nie.": "Skips the check “already installed”; winget runs with install --force, the winget cache installs its version even over the same or a newer one. For repairs and leftovers (e.g. only the Python Launcher left). Schedules and rules never force."
 }

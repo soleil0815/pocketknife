@@ -436,10 +436,14 @@ def adhoc_bootstrap():
 def _winget_body(p):
     if p.get("winget_action") == "bootstrap":
         return _winget_find() + "\nWrite-Output ('winget: ' + $wg)\n& $wg --version\n$global:PKExit = 0\n"
+    if p.get("winget_force") and p.get("winget_action") in ("install", "upgrade"):
+        p = {**p, "winget_action": "install"}  # 2.68.16: forced - install again (winget install --force), not upgrade
     args = [p["winget_action"], "--id", p["winget_id"], "--exact", "--source", "winget",
             "--accept-source-agreements", "--disable-interactivity"]
     if p["winget_action"] in ("install", "upgrade"):
         args += ["--silent", "--accept-package-agreements"]
+        if p.get("winget_force"):
+            args += ["--force"]  # 2.68.16: also when winget thinks it is installed
         if p.get("winget_version"):
             args += ["--version", p["winget_version"]]
         scope = p.get("winget_scope")
@@ -940,8 +944,15 @@ def composite(package_ids, stop_on_fail=True):
 CHAIN_SKIP = "Übersprungen – vorheriges Paket"   # start of the message of a target skipped because of the chain
 
 
+def forced(pkg):
+    """2.68.16: deployment "Erzwingen" (only by hand): install again even if it seems installed - the check
+    "Bereits installiert" is skipped, winget runs with install --force, the winget cache is used even if the
+    installed version is not older. Marks the snapshot; the steps stay as they are."""
+    return {**pkg, "force": True}
+
+
 def create_chain(package_ids, computer_ids, user, stop_on_fail=True, scheduled_at=None, source="manual", name_prefix=None,
-                 schedule_id=None, start_now=True, target_label=None):
+                 schedule_id=None, start_now=True, target_label=None, force=False):
     """2.46: several packages = one deployment PER PACKAGE (own entry, status, repeat), chained: on every computer the
     next package starts only when the previous one is finished there; with stop_on_fail it is skipped there if the
     previous one did not succeed. Restart and rescan only once at the end (last package: strongest restart of all,
@@ -968,7 +979,7 @@ def create_chain(package_ids, computer_ids, user, stop_on_fail=True, scheduled_a
     n = len(ids)
     dids: list[int] = []
     for pos, (pid, pkg) in enumerate(zip(ids, pkgs), start=1):
-        pkg = dict(pkg)
+        pkg = forced(pkg) if force else dict(pkg)
         if n > 1:
             last = pos == n
             pkg["reboot"] = reboot if last else "never"
@@ -1231,7 +1242,7 @@ def source_package(d, current=False):
         if not any(cur["steps"].values()):
             raise ValueError("Die wiederholten Schritte gibt es im geänderten Paket nicht mehr – bitte das Paket neu "
                              "bereitstellen.")
-    return cur
+    return forced(cur) if snap.get("force") else cur  # 2.68.16: a forced deployment stays forced when repeated
 
 
 def redeploy(did, failed_only, user, current=False):
