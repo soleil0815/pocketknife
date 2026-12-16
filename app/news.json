@@ -2,6 +2,18 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.68.16",
+   "date": "2026-12-16",
+   "items": [
+    {
+     "kind": "new",
+     "audience": "admin",
+     "de": "Software bereitstellen: neuer Haken „Erzwingen“ – installiert neu, auch wenn das Programm schon installiert scheint (winget mit --force, keine Prüfung „bereits installiert“). Nur von Hand, nie in Zeitplänen.",
+     "en": "Deploy software: new checkbox “Erzwingen” (force) – installs again even if the program seems installed (winget with --force, no “already installed” check). Only by hand, never in schedules."
+    }
+   ]
+  },
+  {
    "version": "2.68.15",
    "date": "2026-12-16",
    "items": [

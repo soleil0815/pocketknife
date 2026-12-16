@@ -923,11 +923,13 @@ def _write_file(name, text, encoding="UTF8"):
 
 def body_for(st, pkg):
     t = st["type"]
+    force = bool((pkg or {}).get("force"))  # 2.68.16: "Erzwingen" - install again, no "already installed"
     if t == "install" and st["source"] == "winget":
-        return deploy._winget_body({**st, "type": "winget"})
+        return deploy._winget_body({**st, "type": "winget", "winget_force": force or bool(st.get("winget_force"))})
     if t == "install":
         legacy = {"install_type": st["install_type"], "install_file": st["install_file"], "arguments": st.get("arguments"),
-                  "detect_name": st.get("detect_name"), "version": st.get("detect_version") or pkg.get("version") or "",
+                  "detect_name": "" if force else st.get("detect_name"),
+                  "version": st.get("detect_version") or pkg.get("version") or "",
                   "wait_main": bool(st.get("wait_main")), "x86_also": st.get("x86_also")}
         return deploy._custom_body(legacy)
     if t == "command":

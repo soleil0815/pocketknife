@@ -3462,13 +3462,14 @@ def api_deploy(data: dict = Body(...), user=U):
             access.need_package(user, x)  # OU admin: only central and own packages
         if access.scoped(user) and not ids:
             _err("Keine Computer aus Ihrem Bereich ausgewählt.")
+        force = bool(data.get("force"))  # 2.68.16: "Erzwingen" - only by hand in this dialog
         if len(pids) > 1:
             # 2.46: several packages: one deployment per package (own entry), chained - per computer one after another
             pkg = deploy.composite(pids, stop_on_fail=bool(data.get("stop_on_fail", True)))
             from . import steps as _steps
             _ids, ignored = deploy.tenant_filter(_steps.expand(pkg), sorted(set(ids)))
             dids = deploy.create_chain(pids, ids, user["username"], stop_on_fail=bool(data.get("stop_on_fail", True)),
-                                       scheduled_at=sched or None, target_label=label)
+                                       scheduled_at=sched or None, target_label=label, force=force)
             return {"id": dids[0], "ids": dids, "ignored": ignored}
         if len(pids) == 1:
             data["package_id"] = pids[0]
@@ -3477,6 +3478,8 @@ def api_deploy(data: dict = Body(...), user=U):
             if not row:
                 _err("Paket nicht gefunden")
             pkg = deploy.row_to_package(row)
+            if force:
+                pkg = deploy.forced(pkg)
             from . import steps as _steps
             _ids, ignored = deploy.tenant_filter(_steps.expand(pkg), sorted(set(ids)))
             did = deploy.create(pkg, ids, user["username"], sched or None, package_id=row["id"], target_label=label)
@@ -3485,6 +3488,8 @@ def api_deploy(data: dict = Body(...), user=U):
             did = deploy.create(deploy.adhoc_bootstrap(), ids, user["username"], sched or None, target_label=label)
         elif data.get("winget_id"):
             wid, act = data["winget_id"].strip(), data.get("action") or "upgrade"
+            if force and act in ("install", "upgrade"):
+                act = "install"  # 2.68.16: forced - install again
             up = deploy.update_package(wid) if act == "upgrade" else None
             if up:
                 # 2.41: own update package for this winget ID (current state, all steps)
@@ -3495,9 +3500,12 @@ def api_deploy(data: dict = Body(...), user=U):
             if cache:
                 # 2.35: computers without winget get the package from the winget cache
                 row, cpkg = wingetcache.package_for(ce)
-                did = deploy.create(cpkg, cache, user["username"], sched or None, package_id=row["id"], target_label=label)
+                did = deploy.create(deploy.forced(cpkg) if force else cpkg, cache, user["username"], sched or None,
+                                    package_id=row["id"], target_label=label)
             if wg or not cache:
                 pkg = deploy.adhoc_winget(wid, act)
+                if force and act == "install":
+                    pkg = deploy.forced(pkg)
                 did2 = deploy.create(pkg, wg or ids, user["username"], sched or None, target_label=label)
                 return {"id": did2, "cache_id": did, "skipped": len(skip) if wg else 0}
             return {"id": did, "cache": True, "skipped": len(skip)}

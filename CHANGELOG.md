@@ -2,6 +2,12 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.68.16 (16.12.2026)
+- **Deploy by hand - "Erzwingen":** new checkbox in the dialog "Software bereitstellen": install again even if the program seems installed (repairs, leftovers like a remaining Python Launcher). The snapshot is marked; the check "Bereits installiert" is skipped, winget runs as `install --force` (also instead of upgrade), the winget cache installs its version even over the same or a newer one. Packages, several packages and winget IDs (cache path for computers without winget too); a retry stays forced. Never for uninstall; schedules, rules and the kiosk never force
+- **Diagnostic package:** number of forced deployments
+- Help (de/en)
+- **Self-test:** winget and file steps with/without force, uninstall unchanged, retry keeps it, cache bypass, API and chain, UI, schedules do not force
+
 ## pocketknife-2.68.15 (16.12.2026)
 - **Fixed: winget cache detection too broad when the name only has the product line:** Python 3.15 has no display name in its manifest, so the detection came from the package name "Python 3.15" with the version replaced: "Python *". After Python was uninstalled, the remaining "Python Launcher 3.15.3150.0" matched and the cache package said "Bereits installiert – übersprungen" (also Python 3.13 would have matched). A version in the name that is only the start of the package version (3.15 of 3.15.3) now stays: "Python 3.15*". Names with the full version are unchanged ("7-Zip * (x64 edition)"). Existing cache packages get it at their next cache check
 - **Diagnostic package:** cache packages whose detection keeps the product line

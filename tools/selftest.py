@@ -14474,6 +14474,36 @@ def _():
     out = run([("Python Launcher", "3.15.3150.0"), ("Python 3.15.3 (64-bit)", "3.15.3150.0")])
     assert "Bereits installiert: Python 3.15.3 (64-bit)" in out and "WOULD-INSTALL" not in out, out
 
+@test("2.68.16 deploy by hand with 'Erzwingen': install again although it seems installed - no 'already installed' check, winget install --force, winget cache even over the same version; kept on retry; never without the option")
+def _():
+    import inspect
+    from app import deploy, main as _m, steps, wingetcache
+    ws = steps.clean_step({"type": "install", "source": "winget", "winget_id": "Python.Python.3.15", "winget_action": "upgrade", "conditions": {}})
+    fs = steps.clean_step({"type": "install", "source": "file", "install_file": "setup.exe", "install_type": "exe",
+                           "detect_name": "Python 3.15*", "detect_version": "3.15.3150.0", "conditions": {}})
+    pkg = {"name": "T2616", "steps": {"pre": [], "main": [ws, fs], "post": []}}
+    b0 = steps.body_for(ws, pkg)
+    assert "--force" not in b0 and "upgrade --id Python.Python.3.15" in b0
+    assert "Bereits installiert" in steps.body_for(fs, pkg)
+    f = deploy.forced(pkg)
+    assert f["force"] is True and "force" not in pkg
+    b1 = steps.body_for(ws, f)
+    assert "install --id Python.Python.3.15" in b1 and " --force" in b1 and "upgrade --id" not in b1.split("$pkA =")[1].splitlines()[0]
+    assert "Bereits installiert" not in steps.body_for(fs, f)
+    assert "--force" not in deploy._winget_body({**deploy.adhoc_winget("X.Y", "uninstall"), "winget_force": True})
+    # snapshot keeps it, retry with the current package keeps it
+    assert 'return forced(cur) if snap.get("force") else cur' in inspect.getsource(deploy.source_package)
+    assert 'not (pkg or {}).get("force")' in inspect.getsource(wingetcache.step_for)
+    src = inspect.getsource(_m.api_deploy)
+    assert 'force = bool(data.get("force"))' in src and "force=force" in src and "deploy.forced(pkg)" in src and "deploy.forced(cpkg) if force else cpkg" in src
+    assert 'pkg = forced(pkg) if force else dict(pkg)' in inspect.getsource(deploy.create_chain)
+    js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "app.js"), encoding="utf-8").read()
+    assert "if (forceCb.checked && !(mode.value === 'winget' && wact.value === 'uninstall')) body.force = true;" in js
+    # schedules and rules never force: they do not pass the option
+    from app import schedules
+    ssrc = inspect.getsource(schedules)
+    assert "forced(" not in ssrc and '"force": True' not in ssrc and "winget_force" not in ssrc
+
 
 
 def main():
