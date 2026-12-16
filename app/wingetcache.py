@@ -630,6 +630,25 @@ def manifest_yaml(man, inst):
     return head + yaml.safe_dump(d, sort_keys=False, allow_unicode=True, default_flow_style=False, width=200)
 
 
+def _detect_pattern(name, version):
+    """Display name -> detection pattern (-like): the package version in it becomes *, so older ones are found too.
+    2.68.15: a shorter version that only names the product line stays (PackageName "Python 3.15", version 3.15.3 ->
+    "Python 3.15*") - before it became "Python *" and also matched "Python Launcher 3.15.3150.0" or Python 3.13,
+    so a missing Python 3.15 counted as "already installed"."""
+    ver = str(version or "").strip().lstrip("vV")
+
+    def one(m):
+        tok = m.group(0).strip()
+        core = re.match(r"v?(\d+(?:\.\d+)+)", tok, re.I)
+        num = core.group(1) if core else tok
+        if ver and ver != num and ver.startswith(num + ".") and len(num.split(".")) < len(ver.split(".")):
+            return " " + num + "*"  # product line (e.g. 3.15 of 3.15.3) - keep it
+        return " *"
+    detect = re.sub(r"\s*\bv?\d+(\.\d+)+\S*", one, name).strip()
+    detect = re.sub(r"(\s*\*)+", " *", detect).strip()
+    return re.sub(r"(\d)\s\*", r"\1*", detect)
+
+
 def plan(man, inst, scope="machine"):
     """Installation step from manifest + installer: type, switches, success codes, detection, notes."""
     typ = str(inst.get("InstallerType") or "").lower()
@@ -672,8 +691,7 @@ def plan(man, inst, scope="machine"):
     arp = [x for x in (inst.get("AppsAndFeaturesEntries") or []) if isinstance(x, dict)]
     dn = str((arp[0].get("DisplayName") if arp else "") or man.get("PackageName") or "").strip()
     # Replace the version in the display name (e.g. "7-Zip 24.09 (x64 edition)") with * – otherwise detection would never find older ones
-    detect = re.sub(r"\s*\bv?\d+(\.\d+)+\S*", " *", dn).strip()
-    detect = re.sub(r"(\s*\*)+", " *", detect).strip()
+    detect = _detect_pattern(dn, str(man.get("PackageVersion") or ""))
     detect = detect.replace("[", "?").replace("]", "?")  # [ ] would be wildcards under -like
     dver = str((arp[0].get("DisplayVersion") if arp else "") or man.get("PackageVersion") or "").strip()
     deps = (inst.get("Dependencies") or {}) if isinstance(inst.get("Dependencies"), dict) else {}
