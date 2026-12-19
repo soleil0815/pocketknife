@@ -14504,6 +14504,20 @@ def _():
     ssrc = inspect.getsource(schedules)
     assert "forced(" not in ssrc and '"force": True' not in ssrc and "winget_force" not in ssrc
 
+@test("2.68.17 computer overview shows the last scan: profile and who started it (schedule / by hand), running profile while scanning")
+def _():
+    from app import main as _m
+    import inspect
+    js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "app.js"), encoding="utf-8").read()
+    assert "fRow('Letzter Scan', c.scan_profile ? `${c.scan_profile} – läuft gerade`" in js
+    assert "last.user === 'Zeitplan' ? 'Zeitplan' : 'von Hand ('" in js
+    src = inspect.getsource(_m)
+    assert 'c["last_scan_info"] = db.q1("SELECT * FROM scan_history WHERE computer_id=? ORDER BY id DESC LIMIT 1"' in src
+    assert 'c["scan_profile"] = inventory._scanning.get(cid)' in src
+    from app import db
+    cols = [r["name"] for r in db.q("PRAGMA table_info(scan_history)")]
+    assert "profile_name" in cols and "user" in cols
+
 
 
 def main():

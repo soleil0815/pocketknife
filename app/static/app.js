@@ -3302,7 +3302,11 @@ function pcOverview(c, link) {
     fSection('Scan', [
       fRow('Scannen erlaubt', 'Ja'),
       fRow('Erfolgreicher Scan', c.last_scan ? `${relTime(c.last_scan)} (${fmtDate(c.last_scan)})` : 'nie', link('scans')),
-      fRow('Letzter Versuch', fmtDate(c.last_scan_attempt)), fRow('Status', scanBadge(c)),
+      fRow('Letzter Versuch', fmtDate(c.last_scan_attempt)),
+      // 2.68.17: which scan ran last - profile and who started it (schedule or user)
+      fRow('Letzter Scan', c.scan_profile ? `${c.scan_profile} – läuft gerade`
+        : (last.profile_name ? `${last.profile_name} – ${last.user === 'Zeitplan' ? 'Zeitplan' : 'von Hand (' + (last.user || '?') + ')'}` : '')),
+      fRow('Status', scanBadge(c)),
       fRow('Dauer', last.duration_ms ? `${(last.duration_ms / 1000).toFixed(1).replace('.', ',')} s` : ''),
       fRow('Scan-Benutzer', c.scan_user), fRow('Fehler', c.scan_error),
       fRow('Hinweise', last.warnings ? h('span.badge.warn', { title: last.warnings }, 'Teilweise unvollständig') : '', link('scans'))]));
