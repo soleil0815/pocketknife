@@ -7020,5 +7020,7 @@
  "\"detect_name\": ?\"[^\"]*\\d\\*": null,
  " neu installieren, auch wenn es schon installiert scheint": " install again, even if it seems installed",
  "Erzwingen": "Force",
- "Überspringt die Prüfung „bereits installiert“; winget läuft mit install --force, der winget-Cache installiert seine Version auch über eine gleiche oder neuere. Für Reparaturen und Reste (z. B. nur noch der Python Launcher da). Zeitpläne und Regeln erzwingen nie.": "Skips the check “already installed”; winget runs with install --force, the winget cache installs its version even over the same or a newer one. For repairs and leftovers (e.g. only the Python Launcher left). Schedules and rules never force."
+ "Überspringt die Prüfung „bereits installiert“; winget läuft mit install --force, der winget-Cache installiert seine Version auch über eine gleiche oder neuere. Für Reparaturen und Reste (z. B. nur noch der Python Launcher da). Zeitpläne und Regeln erzwingen nie.": "Skips the check “already installed”; winget runs with install --force, the winget cache installs its version even over the same or a newer one. For repairs and leftovers (e.g. only the Python Launcher left). Schedules and rules never force.",
+ "von Hand (": "by hand (",
+ "{0} – läuft gerade": "{0} – running now"
 }

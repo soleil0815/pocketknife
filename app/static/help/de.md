@@ -680,6 +680,8 @@ Ein Doppelklick auf einen Computer öffnet seine Detailansicht. Links stehen die
 
 **Angemeldete Benutzer (ab 2.32.6):** Neben jedem angemeldeten Benutzer steht, ob seine Sitzung **gesperrt** ist (Sperrbildschirm) oder **getrennt** (Remotedesktop geschlossen oder Benutzer gewechselt – seine Programme laufen weiter). Ohne Zusatz ist die Sitzung aktiv. Bei Online-Computern fragt POCKET KNIFE das beim Öffnen live ab, sonst gilt der Stand des letzten Scans; die Computerliste zeigt es in der Spalte „Benutzer“. Grundlage sind `quser` (getrennt) und der Sperrbildschirm-Prozess in der Sitzung (gesperrt); auf Windows Home ohne `quser` fehlt „getrennt“.
 
+**Letzter Scan (ab 2.68.17):** In der Übersicht unter „Scan“ steht, welches **Scanprofil** zuletzt lief und wer es gestartet hat – „Zeitplan“ oder „von Hand (Benutzer)“; während eines Scans „läuft gerade“.
+
 ![Detailansicht eines Computers](img/de/computer.jpg)
 
 Aktionen direkt beim Computer:

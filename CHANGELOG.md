@@ -2,6 +2,11 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.68.17 (19.12.2026)
+- **Computer overview - "Letzter Scan":** the section "Scan" shows which scan profile ran last and who started it (schedule or by hand with the user name); while a scan runs, its profile with "läuft gerade". Taken from the scan history (no new data)
+- Help (de/en)
+- **Self-test:** the row and its texts
+
 ## pocketknife-2.68.16 (16.12.2026)
 - **Deploy by hand - "Erzwingen":** new checkbox in the dialog "Software bereitstellen": install again even if the program seems installed (repairs, leftovers like a remaining Python Launcher). The snapshot is marked; the check "Bereits installiert" is skipped, winget runs as `install --force` (also instead of upgrade), the winget cache installs its version even over the same or a newer one. Packages, several packages and winget IDs (cache path for computers without winget too); a retry stays forced. Never for uninstall; schedules, rules and the kiosk never force
 - **Diagnostic package:** number of forced deployments

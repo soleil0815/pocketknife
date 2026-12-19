@@ -2,6 +2,18 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.68.17",
+   "date": "2026-12-19",
+   "items": [
+    {
+     "kind": "improved",
+     "audience": "admin",
+     "de": "Computer-Übersicht: unter „Scan“ steht jetzt, welches Scanprofil zuletzt lief und ob es der Zeitplan oder jemand von Hand gestartet hat.",
+     "en": "Computer overview: “Scan” now shows which scan profile ran last and whether a schedule or someone by hand started it."
+    }
+   ]
+  },
+  {
    "version": "2.68.16",
    "date": "2026-12-16",
    "items": [
