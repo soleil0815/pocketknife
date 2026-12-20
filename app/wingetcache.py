@@ -892,7 +892,7 @@ def _same_steps(a, b):
 
 # Settings of a cache package that belong to the admin and survive a new version (see _save_package)
 ADMIN_FIELDS = ("timeout_min", "reboot", "rescan", "conditions", "run_as", "rescan_profile_id", "notify_user",
-                "in_use_procs", "in_use_ignore")
+                "in_use_procs", "in_use_ignore", "in_use_stage")
 
 
 # 2.67.3: silent switch of an uninstaller by installer family (the uninstaller belongs to the same technology)

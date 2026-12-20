@@ -2,6 +2,18 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.68.19 (20.12.2026)
+- **Update lock - install at the next start:** a program that is practically always open (e.g. a VPN client on a notebook that only works in the VPN) was never updated. At the first postponement POCKET KNIFE now puts the whole package on the computer (`C:\Windows\Temp\PocketKnife\Bereit\<token>`, SYSTEM/administrators only) and registers a one-time start task (SYSTEM, at system start; with Windows fast startup on also at logon). The task checks every file against a hash list, waits for other installations of POCKET KNIFE, runs the steps locally like a normal run (same wrapper, success codes, PowerShell error check), writes its result and removes itself. At the next contact POCKET KNIFE records the result in the deployment and the schedule history, rescans and cleans up (new module `bereit.py`, table `staged`)
+- **Only one installs:** if the program is closed earlier, POCKET KNIFE first takes back task and files and then installs live as usual; while the task runs, it waits for its result. A new version replaces the one lying ready. Interrupted runs are never repeated halfway. The detection in the install step prevents a downgrade
+- **No clutter:** one folder per program and computer, removed after collecting; at least 2 GB free on C:; the scan removes ready folders older than 30 days, half-copied ones and start tasks without a folder and leaves the folder out of its 2-day clean-up; entries that could not be removed are removed when the computer is reachable; switched off or schedule deleted -> removed
+- Not staged (stays postponed as before): uninstall, nested packages, messages, logoff, steps as user/service account, winget without winget cache entry, too little space
+- **Settings:** "Beim nächsten Start" (default on); package option "zurückgestellt: lokal ablegen und beim nächsten Start installieren" (default on, also in export, winget cache and composite packages)
+- **Computer overview:** "Bereit für den Start" with program and size
+- **Steps:** preparation of a step (winget approval, winget cache) shared by the normal run and the local copy (`Runner.prepare`)
+- **Diagnostic package:** staged entries by state (count, bytes, oldest), counters since the start (staged/replaced/kept/collected ok-failed/changed files/withdrawn/removed/gone), reasons without staging, results in the period, setting and packages with the option off
+- Help (de/en)
+- **Self-test:** plan (stageable or not), staging with free space/copies/hashes/start task, same plan kept, new version replaces, too little space, result success/changed files/interrupted, withdraw (running/free/unreachable), sweep, scan clean-up, scripts parsed in PowerShell and CLM-safe, wiring
+
 ## pocketknife-2.68.18 (20.12.2026)
 - **Deploy by hand - "Bei Heartbeat":** new checkbox below "Zeitpunkt" in the deploy dialog. Computers that are off or not reachable via WinRM no longer fail: their target waits with the new status "Wartet auf Heartbeat" (`offline`) and starts as soon as the heartbeat reaches the computer again - no schedule, no Wake-on-LAN, no time limit. The deployment stays "Läuft" until then; "Abbrechen" ends the waiting; a retry keeps the option; a deleted computer ends its waiting target as failed. Packages, several packages (chains wait too), winget IDs (also cache and update package). Safety net every minute for reachable computers. Without the checkbox nothing changes
 - **Schedules:** a waiting target counts as running for the same winget ID (no duplicate update)

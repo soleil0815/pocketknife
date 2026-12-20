@@ -6553,7 +6553,10 @@ def _():
         db.ex("DELETE FROM software WHERE computer_id=?", (alt,))
         src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "steps.py"), encoding="utf-8").read()
         cs = src[src.index("    def _client_step(self, st, pkg, phase, depth, t0):"):]
-        assert cs.index("wingetcache.step_for(st, self.c, pkg)") < cs.index("effective_run_as(st, pkg)"), "replace before execution (with the package: run as)"
+        # 2.68.19: the preparation (approval, winget cache) is shared with the local copy (Runner.prepare)
+        pr = src[src.index("    def prepare(self, st, pkg):"):src.index("    def _client_step(self, st, pkg, phase, depth, t0):")]
+        assert "wingetcache.step_for(st, self.c, pkg)" in pr, "replace before execution (with the package: run as)"
+        assert cs.index("self.prepare(st, pkg)") < cs.index("effective_run_as(st, pkg)"), "replace before execution (with the package: run as)"
         # Kiosk: winget package on old Windows only if the cache covers it
         db.set_setting("kiosk_enabled", 1)
         wp = stp.clean_package({"name": "WG Cache Tool", "steps": {"main": [dict(ws, id="k1")]}})
@@ -14584,6 +14587,161 @@ def _():
     assert '("queued", "running", "offline")' in inspect.getsource(deploy._chain_gate)
     js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "app.js"), encoding="utf-8").read()
     assert "if (hbCb.checked) body.on_heartbeat = true;" in js and "offline: ['Wartet auf Heartbeat', 'warn']" in js
+
+@test("2.68.19 update lock: postponed update put on the computer and installed at the next start - plan, staging, only one installs, new version replaces, result, tamper, interrupted, no clutter, CLM-safe scripts")
+def _():
+    import inspect
+    import re as _re
+    from app import bereit, db, deploy, inuse, inventory, presence, pslint, remote, steps, util as _u
+    cid = db.ex("INSERT INTO computers(name, dns_name, online, winrm) VALUES('BR-PC1', 'br-pc1.firma.local', 1, 1)")
+    c = dict(db.q1("SELECT * FROM computers WHERE id=?", (cid,)))
+    sid = db.ex("INSERT INTO schedules(name, kind, enabled, options) VALUES('BR-Zeitplan', 'packages', 1, '{}')")
+    runner = steps.Runner(0, 0, c, cancel=lambda: False, set_status=lambda m: None)
+    rescan = db.setting("rescan_after_deploy")
+    db.set_setting("rescan_after_deploy", 0)  # no real scan of the test computer (it would be found offline)
+    orig = (remote.repo_stat, remote.copy_package, remote.secure_workdir)
+    remote.repo_stat = lambda src: "dir"
+    copies = []
+    remote.copy_package = lambda folder, host, name, single_file=None: (copies.append((folder, name, single_file)) or (1, 10))
+    remote.secure_workdir = lambda host, force=False: None
+    try:
+        good = {"name": "VPN", "reboot": "if_required", "steps": {"pre": [], "post": [], "main": [
+            steps.clean_step({"type": "install", "source": "file", "folder": "VPN", "install_file": "vpn.msi", "install_type": "msi",
+                              "detect_name": "VPN*", "detect_version": "2.6.1", "conditions": {}}),
+            steps.clean_step({"type": "filecopy", "source": "VPN\\config", "target": "C:\\Program Files\\VPN\\config-auto", "conditions": {}}),
+            steps.clean_step({"type": "powershell", "script": "Restart-Service -Name VpnSvc", "conditions": {}}),
+            steps.clean_step({"type": "scan", "conditions": {}})]}}
+        items, reboot, why = bereit.plan(good, c, runner)
+        assert items and len(items) == 3 and not why, why
+        assert items[0]["copy"] == ("folder", "VPN") and items[1]["copy"][0] == "payload_dir" and items[2]["ps"] is True
+        # not stageable: switched off in the package, uninstall step, winget not in the cache, as the logged-on user
+        assert bereit.plan({**good, "in_use_stage": 0}, c, runner)[0] is None
+        un = {"name": "U", "steps": {"pre": [], "post": [], "main": [steps.clean_step({"type": "uninstall", "match_name": "X*", "conditions": {}})]}}
+        assert bereit.plan(un, c, runner)[0] is None
+        wg = {"name": "W", "steps": {"pre": [], "post": [], "main": [steps.clean_step({"type": "install", "source": "winget",
+                                                                                       "winget_id": "Nope.Nope", "conditions": {}})]}}
+        r = bereit.plan(wg, c, runner)
+        assert r[0] is None and "winget-Cache" in r[2], r
+        us = {**good, "run_as": "user"}
+        assert bereit.plan(us, c, runner)[0] is None
+        # staging: free space, copy per step, step wrappers, hashes, start task
+        sent = []
+
+        def ps(host, script, timeout=None, **kw):
+            sent.append(script)
+            if "PK_FREE:" in script:
+                return "PK_FREE:50000\n", "", 0
+            if "PK_PREPARED" in script:
+                return "PK_PREPARED\n", "", 0
+            if "PK_SIZE:" in script:
+                return "PK_H:s1\\vpn.msi|" + "A" * 64 + "\nPK_H:s1\\pk_run.ps1|" + "B" * 64 + "\nPK_SIZE:2:5242880\n", "", 0
+            if "PK_STAGED" in script:
+                return "PK_STAGED\n", "", 0
+            if "PK_REMOVED" in script:
+                return "PK_REMOVED\n", "", 0
+            return "", "", 0
+        did = deploy.create(good, [cid], "Zeitplan", source="schedule", schedule_id=sid, start_now=False)
+        tid = db.val("SELECT id FROM deployment_targets WHERE deployment_id=?", (did,))
+        d = dict(db.q1("SELECT * FROM deployments WHERE id=?", (did,)))
+        ok, note = bereit.stage(c, d, good, tid, "packages", "VPN", runner, ps=ps)
+        assert ok, note
+        t = bereit.ticket(cid, sid, "packages")
+        assert t["state"] == "ready" and t["bytes"] == 5242880 and t["files"] == 2 and t["target_id"] == tid
+        assert [x[1] for x in copies] == [f"Bereit\\{t['token']}\\s1", f"Bereit\\{t['token']}\\s2\\payload"], copies
+        reg = [s for s in sent if "PK_STAGED" in s][0]
+        assert "PKB_" + t["token"] in reg and "BootTrigger" in reg and "IgnoreNew" in reg and "S-1-5-18" in reg
+        assert "LogonTrigger" not in reg, "fast startup off -> only at system start"
+        # same plan again: nothing copied, only linked to the newest target
+        n0 = len(copies)
+        assert bereit.stage(c, d, good, tid, "packages", "VPN", runner, ps=ps) == (True, "liegt schon bereit") and len(copies) == n0
+        # new version: the old one is removed first, then a new folder - never two
+        good2 = {**good, "steps": {**good["steps"], "main": [dict(good["steps"]["main"][0], detect_version="2.6.2")] + good["steps"]["main"][1:]}}
+        assert bereit.stage(c, d, good2, tid, "packages", "VPN", runner, ps=ps)[0]
+        t2 = bereit.ticket(cid, sid, "packages")
+        assert t2["token"] != t["token"] and db.val("SELECT COUNT(*) FROM staged WHERE computer_id=?", (cid,)) == 1
+        assert any("PK_REMOVED" in s and t["token"] in s for s in sent), "old folder removed"
+        # too little space: nothing stays
+        lowps = lambda host, script, timeout=None, **kw: ("PK_FREE:100\n", "", 0) if "PK_FREE:" in script else ps(host, script)  # noqa: E731
+        bereit.remove(t2, ps=ps)
+        ok, note = bereit.stage(c, d, good, tid, "packages", "VPN", runner, ps=lowps)
+        assert not ok and "Platz" in note and not bereit.ticket(cid, sid, "packages")
+        # result: success -> target success, schedule history, folder removed
+        bereit.stage(c, d, good, tid, "packages", "VPN", runner, ps=ps)
+        deploy._set(tid, status="skipped", message=inuse.PREFIX + "VPN ist geöffnet", finished_at=_u.now())
+        t3 = bereit.ticket(cid, sid, "packages")
+        res = "STEP:1:0:OK\nSTEP:2:0:OK\nSTEP:3:3010:OK\nEND:2026-12-20T07:01:00\n---PKSTEP:1\nExitcode: 3010\n"
+        assert bereit.finish(t3, res, ps=ps) == "success"
+        tr = db.q1("SELECT status, message FROM deployment_targets WHERE id=?", (tid,))
+        assert tr["status"] == "success" and tr["message"].startswith("Beim Start lokal installiert – erfolgreich") and "Neustart erforderlich" in tr["message"], tr
+        assert not bereit.ticket(cid, sid, "packages"), "removed after collecting"
+        # changed files / failed step / interrupted
+        assert bereit.parse_result("TAMPER:s1\\vpn.msi")["tamper"] == "s1\\vpn.msi"
+        bereit.stage(c, d, good, tid, "packages", "VPN", runner, ps=ps)
+        assert bereit.finish(bereit.ticket(cid, sid, "packages"), "TAMPER:s1\\evil.dll", ps=ps) == "failed"
+        assert "verändert" in db.val("SELECT message FROM deployment_targets WHERE id=?", (tid,))
+        bereit.stage(c, d, good, tid, "packages", "VPN", runner, ps=ps)
+        assert bereit.finish(bereit.ticket(cid, sid, "packages"), "INTERRUPTED", ps=ps) == "failed"
+        assert "unterbrochen" in db.val("SELECT message FROM deployment_targets WHERE id=?", (tid,))
+        assert bereit.parse_result("STEP:1:1603:FAIL\nSTEP:2:NOTRUN:\nEND:x")["steps"] == {1: (1603, "FAIL"), 2: (None, "NOTRUN")}
+        # only one installs: program closed -> withdraw first; running -> wait; result -> collected
+        bereit.stage(c, d, good, tid, "packages", "VPN", runner, ps=ps)
+        tk = bereit.ticket(cid, sid, "packages")
+        run_ps = lambda host, script, timeout=None, **kw: ("PK_RUNNING\n", "", 0) if "PK_WAITING" in script else ps(host, script)  # noqa: E731
+        assert bereit.withdraw(tk, ps=run_ps) == "running" and bereit.ticket(cid, sid, "packages")
+        wait_ps = lambda host, script, timeout=None, **kw: ("PK_WAITING\n", "", 0) if "PK_WAITING" in script else ps(host, script)  # noqa: E731
+        assert bereit.withdraw(tk, ps=wait_ps) == "free" and not bereit.ticket(cid, sid, "packages")
+        # unreachable while removing: entry kept as "remove" (sweep later), never installed twice
+        bereit.stage(c, d, good, tid, "packages", "VPN", runner, ps=ps)
+        tk = bereit.ticket(cid, sid, "packages")
+        def err_ps(host, script, timeout=None, **kw):
+            if "PK_WAITING" in script:
+                return "PK_WAITING\n", "", 0
+            raise remote.RemoteError("offline")
+        assert bereit.withdraw(tk, ps=err_ps) == "error"
+        assert db.val("SELECT state FROM staged WHERE id=?", (tk["id"],)) == "remove"
+        db.ex("UPDATE computers SET online=1, winrm=1 WHERE id=?", (cid,))
+        assert bereit.check_computers([cid], force=True, ps=ps) == 0 and not bereit.ticket(cid, sid, "packages"), "sweep removed it"
+        # fast startup on: also at logon
+        assert "LogonTrigger" in bereit.task_xml("abc", 60, logon=True)
+    finally:
+        remote.repo_stat, remote.copy_package, remote.secure_workdir = orig
+        db.set_setting("rescan_after_deploy", rescan)
+    # scripts: parse in PowerShell, CLM-safe, no pslint findings beyond the shared start expression
+    m = bereit.master_script("0123456789ab", items, [("s1\\vpn.msi", "A" * 64), ("s1\\pk_run.ps1", "B" * 64)])
+    scripts = {"master": m, "state": bereit._fill(bereit.STATE_PS, "x"), "remove": bereit._fill(bereit.REMOVE_PS, "x"),
+               "hash": bereit._fill(bereit.HASH_PS, "x"), "free": bereit.FREE_PS,
+               "prepare": bereit._fill(bereit.PREPARE_PS, "x").replace("__STEPS__", "'a'"),
+               "register": bereit._fill(bereit.REGISTER_PS, "x").replace("__XML__", "'<x/>'").replace("__MASTER__", "'m'")}
+    for name, sc in scripts.items():
+        assert "[pscustomobject]" not in sc.lower() and "add-type" not in sc.lower(), name
+        assert not _re.search(r"(?m)^\s*exit\b", sc), name
+        assert not _re.search(r"\$e\b", sc), name
+        assert not _re.search(r"Select-Object\s+-(First|Index)", sc), name
+        assert [f for f in pslint.check(sc) if "Invoke-Expression" not in f.get("what", "")] == [], (name, pslint.check(sc))
+    assert "TAMPER:" in m and "INTERRUPTED" in m and "pk_lock.txt" in m and "PK-TaskRemove $PKOwn" in m
+    assert m.count("STEP:") >= 3 and "PK_PSERR" in m, "PowerShell errors count like in a normal run"
+    pw = os.environ.get("PK_PWSH")
+    if pw and os.path.exists(pw):
+        import subprocess
+        chk = ("$e = $null; $null = [System.Management.Automation.Language.Parser]::ParseInput($env:PKS, [ref]$null, [ref]$e); "
+               "if ($e) { $e | ForEach-Object { $_.Message } } else { 'PARSE-OK' }")
+        for name, sc in list(scripts.items()) + [("wrapper", bereit.step_wrapper("x", 1, items[2]["body"]))]:
+            r = subprocess.run([pw, "-NoProfile", "-NonInteractive", "-Command", chk], capture_output=True, text=True, timeout=60,
+                               env={**os.environ, "PKS": sc})
+            assert "PARSE-OK" in r.stdout, (name, r.stdout + r.stderr)
+    # scan: the 2-day clean-up leaves the ready folder alone, but removes old/half-copied ones and tasks without a folder
+    assert "$_.Name -ne 'Bereit'" in inventory.SCAN_END and "AddDays(-30)" in inventory.SCAN_END and "'PKB_*'" in inventory.SCAN_END
+    assert str(bereit.MAX_DAYS) == "30"
+    # wiring: update lock, heartbeat (came online), minute tick, computer view, setting, package flag, diagnostics
+    src = inspect.getsource(deploy._in_use)
+    assert "bereit.withdraw(tk)" in src and "bereit.stage(c, d, p, tid, key" in src and 'if w in ("free", "done")' in src
+    assert "bereit.check_computers(ids, force=True)" in inspect.getsource(presence.notify)
+    assert "bereit.check_async()" in inspect.getsource(deploy.recover_orphans)
+    assert db.setting("inuse_stage") == 1 and "in_use_stage" in deploy.PKG_FIELDS
+    from app import diagnostics
+    assert '"staged": __import__("app.bereit"' in inspect.getsource(diagnostics)
+    js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "app.js"), encoding="utf-8").read()
+    assert "c('inuse_stage')" in js and "p.in_use_stage !== 0" in js and "'Bereit für den Start'" in js
 
 
 

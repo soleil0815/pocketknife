@@ -2,6 +2,18 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.68.19",
+   "date": "2026-12-20",
+   "items": [
+    {
+     "kind": "new",
+     "audience": "admin",
+     "de": "Updatesperre: Programme, die ständig geöffnet sind (z. B. VPN-Client), werden jetzt trotzdem aktualisiert – POCKET KNIFE legt das Update geschützt auf den Computer und installiert es beim nächsten Start, vor VPN und Anmeldung. Wird das Programm vorher geschlossen, läuft es wie gewohnt.",
+     "en": "Update lock: programs that are always open (e.g. a VPN client) are now updated anyway – POCKET KNIFE puts the update protected on the computer and installs it at the next start, before VPN and logon. If the program is closed earlier, it runs as usual."
+    }
+   ]
+  },
+  {
    "version": "2.68.18",
    "date": "2026-12-20",
    "items": [

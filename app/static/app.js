@@ -3310,7 +3310,10 @@ function pcOverview(c, link) {
       fRow('Status', scanBadge(c)),
       fRow('Dauer', last.duration_ms ? `${(last.duration_ms / 1000).toFixed(1).replace('.', ',')} s` : ''),
       fRow('Scan-Benutzer', c.scan_user), fRow('Fehler', c.scan_error),
-      fRow('Hinweise', last.warnings ? h('span.badge.warn', { title: last.warnings }, 'Teilweise unvollständig') : '', link('scans'))]));
+      fRow('Hinweise', last.warnings ? h('span.badge.warn', { title: last.warnings }, 'Teilweise unvollständig') : '', link('scans')),
+      // 2.68.19: postponed updates that lie ready on the computer for the next start
+      (c.staged || []).length ? fRow('Bereit für den Start', h('span', { title: c.staged.map((x) => `${x.label} – ${fmtDate(x.created)}${x.note ? ' – ' + x.note : ''}`).join('\n') },
+        `${c.staged.map((x) => x.label).join(', ')} (${(c.staged.reduce((a, x) => a + (x.bytes || 0), 0) / 1048576).toFixed(1).replace('.', ',')} MB)`)) : null]));
   return h('div.fcols', left, right);
 }
 
@@ -4951,7 +4954,11 @@ async function packageDlg(pidOrPkg, preset = {}) {
         'Nach jeder Installation oder Deinstallation wird der Computer mit diesem Scanprofil neu inventarisiert.'),
         // 2.56.0: update lock
         field('Updatesperre', h('div', inp(p, 'in_use_procs', { placeholder: 'z. B. 7zFM.exe, 7zG.exe – optional', maxlength: 3000, style: { width: '100%' } }),
-          chk(p, 'in_use_ignore', 'auch während der Benutzung installieren (Zeitpläne warten nicht)')),
+          chk(p, 'in_use_ignore', 'auch während der Benutzung installieren (Zeitpläne warten nicht)'),
+          // 2.68.19: default on - unchecked only when the package says 0
+          h('label.chk', h('input', { type: 'checkbox', checked: p.in_use_stage !== 0 && p.in_use_stage !== '0',
+            onchange: (e) => { p.in_use_stage = e.target.checked ? 1 : 0; changed(); } }),
+            'zurückgestellt: lokal ablegen und beim nächsten Start installieren')),
           'Zeitpläne installieren nicht, solange das Programm beim Benutzer geöffnet ist. Erkannt wird es am Installationsordner (aus dem Inventar: winget-ID, MSI-Produktcode, Anzeigename der Erkennung bzw. Deinstallation). Hier zusätzlich Prozessnamen, die nicht laufen dürfen – nötig bei Skript-Paketen ohne erkennbares Programm. Gilt nicht für Bereitstellungen von Hand und den Kiosk.'),
         isOU() ? null : field('Für Updates verwenden', updateForBox(),
           'Updates dieser winget-IDs (Auto-Update-Zeitpläne, „Aktualisieren“, „Veraltete aktualisieren“) laufen mit diesem Paket – alle Schritte im aktuellen Stand – statt mit winget upgrade bzw. winget-Cache. Dieselbe Einstellung wie „Update-Paket“ in den Software-Details; wirksam beim Speichern. Nicht bei Paketen eines Mandanten.')),
@@ -6962,6 +6969,9 @@ async function viewSettings() {
     // 2.56.0: update lock
     field('Updatesperre', h('label.chk', c('inuse_enabled'), 'Zeitpläne installieren nicht, solange das Programm beim Benutzer geöffnet ist'),
       'Der Computer wird „Zurückgestellt“ statt das Programm zu beenden. Je Zeitplan und je Paket abschaltbar.'),
+    // 2.68.19: postponed -> put on the computer, installed at the next start
+    field('Beim nächsten Start', h('label.chk', c('inuse_stage'), 'Zurückgestellte Updates lokal ablegen und beim nächsten Start des Computers installieren'),
+      'Für Programme, die praktisch immer geöffnet sind (z. B. VPN-Client): Schon beim ersten Zurückstellen legt POCKET KNIFE das Paket geschützt auf den Computer (nur SYSTEM/Administratoren) und richtet eine einmalige Aufgabe für den Systemstart ein – sie installiert vor VPN und Anmeldung. Wird das Programm vorher geschlossen, nimmt POCKET KNIFE die Ablage zurück und installiert wie gewohnt. Nur eins von beiden installiert. Ausgenommen: Schritte, die POCKET KNIFE oder einen Benutzer brauchen, winget ohne Cache, zu wenig Platz. Je Paket abschaltbar.'),
     field('Erneut prüfen nach (Min.)', n('inuse_retry_minutes', { min: 5, max: 1440 }), 'Abstand, in dem zurückgestellte Computer wieder gefragt werden (im Zeitfenster des Zeitplans). Ist das Programm dann zu, startet die Installation.'),
     field('Hinweis nach (Tagen)', n('inuse_warn_days', { min: 1, max: 365 }), 'Ist ein Programm so lange immer wieder geöffnet, erscheint es in der Übersicht und in der Benachrichtigung „Update wegen geöffnetem Programm zurückgestellt“ – erzwungen wird nie.'),
     field('Ausnahmen', (inputs.inuse_exempt = h('textarea', { rows: 4, value: s.inuse_exempt ?? '', placeholder: 'Google.Chrome*', style: { maxWidth: '360px', fontFamily: 'var(--mono)' } })), 'winget-IDs (Platzhalter * erlaubt), eine je Zeile: Programme, die ein Update vertragen, während sie geöffnet sind – sie werden sofort aktualisiert. Ab Werk Chrome, Edge und Brave (bringen ihr eigenes Update-Verfahren mit; die neue Version gilt nach dem nächsten Programmstart).'),
