@@ -14492,7 +14492,7 @@ def _():
     assert "Bereits installiert" not in steps.body_for(fs, f)
     assert "--force" not in deploy._winget_body({**deploy.adhoc_winget("X.Y", "uninstall"), "winget_force": True})
     # snapshot keeps it, retry with the current package keeps it
-    assert 'return forced(cur) if snap.get("force") else cur' in inspect.getsource(deploy.source_package)
+    assert 'cur = forced(cur) if snap.get("force") else cur' in inspect.getsource(deploy.source_package)
     assert 'not (pkg or {}).get("force")' in inspect.getsource(wingetcache.step_for)
     src = inspect.getsource(_m.api_deploy)
     assert 'force = bool(data.get("force"))' in src and "force=force" in src and "deploy.forced(pkg)" in src and "deploy.forced(cpkg) if force else cpkg" in src
@@ -14517,6 +14517,73 @@ def _():
     from app import db
     cols = [r["name"] for r in db.q("PRAGMA table_info(scan_history)")]
     assert "profile_name" in cols and "user" in cols
+
+@test("2.68.18 deployment 'Bei Heartbeat': offline computers wait ('offline') instead of failing, start at the next heartbeat, cancel ends waiting, retry keeps it, without the option offline fails as before")
+def _():
+    import inspect
+    from app import db, deploy, presence, main as _m
+    cid = db.ex("INSERT INTO computers(name, dns_name) VALUES('HB-PC1', 'hb-pc1.firma.local')")
+    pkg = {"name": "HB-Test", "steps": {"main": [{"type": "command", "command": "hostname"}]}}
+    orig_probe, orig_pool = presence.probe, deploy.pool
+    submitted = []
+
+    class _P:
+        def submit(self, fn, *a):
+            submitted.append(a)
+    try:
+        presence.probe = lambda row, now=None, force=False: (False, False)
+        deploy.pool = lambda: _P()
+        did = deploy.create(pkg, [cid], "admin", on_heartbeat=True, start_now=False)
+        assert json.loads(db.val("SELECT package_json FROM deployments WHERE id=?", (did,)))["on_heartbeat"] is True
+        db.ex("UPDATE deployments SET status='running' WHERE id=?", (did,))
+        tid = db.val("SELECT id FROM deployment_targets WHERE deployment_id=?", (did,))
+        deploy._run_target(did, tid)
+        t = db.q1("SELECT status, message, finished_at FROM deployment_targets WHERE id=?", (tid,))
+        assert t["status"] == "offline" and t["message"] == deploy.OFFLINE_MSG and not t["finished_at"], t
+        deploy._finish_check(did)
+        assert db.val("SELECT status FROM deployments WHERE id=?", (did,)) == "running", "waiting target keeps it open"
+        # heartbeat for another computer: nothing; for this one: queued again and started once
+        assert deploy.resume_offline([cid + 999]) == 0 and not submitted
+        assert deploy.resume_offline([cid]) == 1 and submitted == [(did, tid)]
+        assert db.val("SELECT status FROM deployment_targets WHERE id=?", (tid,)) == "queued"
+        assert deploy.resume_offline([cid]) == 0, "only once"
+        # still offline at the start -> waits again; cancel ends the waiting
+        deploy._run_target(did, tid)
+        assert db.val("SELECT status FROM deployment_targets WHERE id=?", (tid,)) == "offline"
+        deploy.cancel(did)
+        deploy._finish_check(did)
+        assert db.val("SELECT status FROM deployment_targets WHERE id=?", (tid,)) == "cancelled"
+        assert db.val("SELECT status FROM deployments WHERE id=?", (did,)) == "cancelled"
+        # retry keeps "Bei Heartbeat"
+        assert deploy.source_package(db.q1("SELECT * FROM deployments WHERE id=?", (did,)), True).get("on_heartbeat") is True
+        # without the option: failed as before
+        did2 = deploy.create(pkg, [cid], "admin", start_now=False)
+        db.ex("UPDATE deployments SET status='running' WHERE id=?", (did2,))
+        tid2 = db.val("SELECT id FROM deployment_targets WHERE deployment_id=?", (did2,))
+        deploy._run_target(did2, tid2)
+        assert db.val("SELECT status FROM deployment_targets WHERE id=?", (tid2,)) == "failed"
+        # waiting target of a deleted computer ends as failed
+        cid3 = db.ex("INSERT INTO computers(name) VALUES('HB-PC3')")
+        did3 = deploy.create(pkg, [cid3], "admin", on_heartbeat=True, start_now=False)
+        db.ex("UPDATE deployments SET status='running' WHERE id=?", (did3,))
+        tid3 = db.val("SELECT id FROM deployment_targets WHERE deployment_id=?", (did3,))
+        deploy._run_target(did3, tid3)
+        db.ex("PRAGMA foreign_keys=OFF")
+        db.ex("DELETE FROM computers WHERE id=?", (cid3,))
+        db.ex("PRAGMA foreign_keys=ON")
+        deploy.resume_offline([cid])
+        assert db.val("SELECT status FROM deployment_targets WHERE id=?", (tid3,)) in ("failed", None)
+    finally:
+        presence.probe, deploy.pool = orig_probe, orig_pool
+    # wiring: API, chain, heartbeat hook, safety net, chain gate, UI
+    src = inspect.getsource(_m.api_deploy)
+    assert 'hb = bool(data.get("on_heartbeat"))' in src and src.count("on_heartbeat=hb") == 6, src.count("on_heartbeat=hb")
+    assert "on_heartbeat=on_heartbeat" in inspect.getsource(deploy.create_chain)
+    assert "deploy.resume_offline(ids)" in inspect.getsource(presence.after_heartbeat)
+    assert "resume_offline()" in inspect.getsource(deploy.recover_orphans)
+    assert '("queued", "running", "offline")' in inspect.getsource(deploy._chain_gate)
+    js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "app.js"), encoding="utf-8").read()
+    assert "if (hbCb.checked) body.on_heartbeat = true;" in js and "offline: ['Wartet auf Heartbeat', 'warn']" in js
 
 
 

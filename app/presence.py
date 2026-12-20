@@ -29,7 +29,11 @@ def after_heartbeat(online_ids, background=False):
         return
 
     def run():
-        from . import schedules
+        from . import deploy, schedules
+        try:
+            deploy.resume_offline(ids)  # 2.68.18: deployments "Bei Heartbeat" - waiting targets start now
+        except Exception as e:
+            pklog.error("deploy", f"Wartende Bereitstellungsziele nicht gestartet: {e}")
         try:
             schedules.on_heartbeat(ids)
         except Exception as e:

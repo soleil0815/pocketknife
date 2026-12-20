@@ -288,6 +288,7 @@ function customCols(rows, extra) {
 const DEP_STATUS = {
   queued: ['Wartend', ''], running: ['Läuft', 'info'], success: ['Erfolgreich', 'ok'], failed: ['Fehlgeschlagen', 'err'],
   partial: ['Teilweise', 'warn'], cancelled: ['Abgebrochen', ''], scheduled: ['Geplant', 'accent'], skipped: ['Übersprungen', ''],
+  offline: ['Wartet auf Heartbeat', 'warn'],  // 2.68.18: computer offline - starts when it comes online
 };
 const depBadge = (s) => h('span.badge', { class: (DEP_STATUS[s] || ['', ''])[1] }, (DEP_STATUS[s] || [s])[0]);
 const SOURCE = { manual: 'Manuell', rule: 'Regel', schedule: 'Zeitplan' };
@@ -5454,7 +5455,11 @@ async function deployDlg(opt = {}) {
   const forceCb = h('input', { type: 'checkbox' });
   const forceRow = field('Erzwingen', h('label.check', forceCb, ' neu installieren, auch wenn es schon installiert scheint'),
     'Überspringt die Prüfung „bereits installiert“; winget läuft mit install --force, der winget-Cache installiert seine Version auch über eine gleiche oder neuere. Für Reparaturen und Reste (z. B. nur noch der Python Launcher da). Zeitpläne und Regeln erzwingen nie.');
-  const form = h('div.form', field('Quelle', mode), pkgRow, stopRow, wRow, field('Ziel', tmode), collRow, pickRow, field('Zeitpunkt', when, 'Leer = sofort starten.'), forceRow);
+  // 2.68.18: "Bei Heartbeat" - computers that are offline get it as soon as they come online (no schedule needed)
+  const hbCb = h('input', { type: 'checkbox' });
+  const hbRow = field('', h('label.check', hbCb, ' Bei Heartbeat – ausgeschaltete Computer bekommen es, sobald sie online sind'),
+    'Ohne Haken schlägt die Bereitstellung bei ausgeschalteten Computern fehl. Mit Haken warten sie („Wartet auf Heartbeat“) – ohne Zeitlimit, ohne Wake-on-LAN; „Abbrechen“ beendet das Warten.');
+  const form = h('div.form', field('Quelle', mode), pkgRow, stopRow, wRow, field('Ziel', tmode), collRow, pickRow, field('Zeitpunkt', when, 'Leer = sofort starten.'), hbRow, forceRow);
   toggle();
   modal('Software bereitstellen', form, [
     { label: 'Abbrechen' },
@@ -5471,6 +5476,7 @@ async function deployDlg(opt = {}) {
           body.stop_on_fail = stop.checked;
         } else { body.winget_id = wid.value.trim(); body.action = wact.value; }
         if (forceCb.checked && !(mode.value === 'winget' && wact.value === 'uninstall')) body.force = true;
+        if (hbCb.checked) body.on_heartbeat = true;
         // 2.56.0: update lock - a manual deployment does not wait, but says beforehand where the program is open
         if (!body.scheduled_at && body.computer_ids && body.computer_ids.length) {
           const ids = await inUseAsk(body);

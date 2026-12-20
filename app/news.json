@@ -2,6 +2,18 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.68.18",
+   "date": "2026-12-20",
+   "items": [
+    {
+     "kind": "new",
+     "audience": "admin",
+     "de": "Software bereitstellen: neuer Haken „Bei Heartbeat“ – ausgeschaltete Computer schlagen nicht mehr fehl, sondern bekommen die Software, sobald sie wieder online sind. Ohne Zeitplan, ohne Wake-on-LAN.",
+     "en": "Deploy software: new checkbox “Bei Heartbeat” (on heartbeat) – computers that are switched off no longer fail but get the software as soon as they are online again. No schedule, no Wake-on-LAN."
+    }
+   ]
+  },
+  {
    "version": "2.68.17",
    "date": "2026-12-19",
    "items": [
