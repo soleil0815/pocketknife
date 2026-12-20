@@ -51,7 +51,11 @@ def notify(ids, background=False):
         return
 
     def run():
-        from . import profiles, schedules
+        from . import bereit, profiles, schedules
+        try:
+            bereit.check_computers(ids, force=True)  # 2.68.19: started again - did the start task install?
+        except Exception as e:
+            pklog.error("deploy", f"Lokal bereitliegende Updates nicht geprüft: {e}")
         try:
             profiles.on_online(ids)
         except Exception as e:

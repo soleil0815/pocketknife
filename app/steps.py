@@ -686,6 +686,8 @@ def clean_package(data):
          # 2.56.0: update lock - process names that count as "program open"; install even while open
          "in_use_procs": inuse.clean_procs(data.get("in_use_procs")) or None,
          "in_use_ignore": 1 if data.get("in_use_ignore") else 0,
+         # 2.68.19: postponed -> put on the computer and install at the next start (default on)
+         "in_use_stage": 0 if data.get("in_use_stage", 1) in (0, "0", False) else 1,
          "conditions": clean_conditions(data.get("conditions"), "Paket-Bedingungen"),
          "steps": steps, "tenant_id": tenant, "folder_name": (data.get("folder_name") or "").strip()[:120]}
     for key, _label in PHASES:
@@ -1247,7 +1249,9 @@ class Runner:
         self._record(phase, st, "failed", "Unbekannter Schritt", t0=t0, depth=depth)
         return "failed", "Unbekannter Schritt"
 
-    def _client_step(self, st, pkg, phase, depth, t0):
+    def prepare(self, st, pkg):
+        """The step as it really runs on this computer: winget version approval (2.36) and winget cache (2.35.1).
+        Returns (step, None, "") or (step, "failed"|"skipped", reason). 2.68.19: also used by bereit (local staging)."""
         # 2.36: new winget versions held back -> the last approved version (before the winget cache: it keeps
         # exactly this version ready)
         if st["type"] == "install" and st.get("source") == "winget":
@@ -1257,11 +1261,9 @@ class Runner:
             except Exception as e:
                 # 2.36.2: not checkable -> do not simply install the latest (possibly blocked) version
                 why = f"Freigabe der winget-Version nicht prüfbar: {str(e)[:200]}"
-                self._record(phase, st, "failed", why, t0=t0, depth=depth)
-                return "failed", why
+                return st, "failed", why
             if st2 is None:
-                self._record(phase, st, "skipped", why, t0=t0, depth=depth)
-                return "skipped", why
+                return st, "skipped", why
             if st2 is not st:
                 pin = st2["winget_version"]
                 # never downgrade: if the same or a newer version is already installed, do nothing
@@ -1269,8 +1271,7 @@ class Runner:
                                                     (self.c.get("id"), str(st2.get("winget_id") or "").lower())) if r["version"]]
                 if any(util.vcmp(str(v), pin) >= 0 for v in have):
                     why = f"{st2.get('release_note')} – installiert ist schon {max(have, key=__import__('functools').cmp_to_key(lambda a, b: util.vcmp(str(a), str(b))))}"
-                    self._record(phase, st, "skipped", why, t0=t0, depth=depth)
-                    return "skipped", why
+                    return st, "skipped", why
                 st = {**st2, "title": f"{step_title(st)} – freigegebene Version {pin} ({st2.get('release_note')})"}
         # 2.35.1: computer without winget - winget step from the winget cache, if it is available there
         if st["type"] == "install" and st.get("source") == "winget":
@@ -1279,6 +1280,14 @@ class Runner:
                 st = wingetcache.step_for(st, self.c, pkg) or st
             except Exception:
                 pass
+        return st, None, ""
+
+    def _client_step(self, st, pkg, phase, depth, t0):
+        st2, state, why = self.prepare(st, pkg)
+        if state:
+            self._record(phase, st, state, why, t0=t0, depth=depth)
+            return state, why
+        st = st2
         ra, note = effective_run_as(st, pkg)
         name = f"{self.did}_{self.tid}_{self.n}_{self.token}"
         try:

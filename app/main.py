@@ -562,6 +562,8 @@ def api_computer(cid: int, user=U):
     })
     c["counts"] = counts
     c["scan_profile"] = inventory._scanning.get(cid)
+    from . import bereit
+    c["staged"] = bereit.for_computer(cid)  # 2.68.19: updates that lie ready for the next start
     c["custom_scanners"] = [{"id": x["id"], "name": x["name"], "type": x["type"]}
                             for x in db.q("SELECT id, name, type FROM custom_scanners WHERE enabled=1 ORDER BY name")]
     return c
@@ -3024,6 +3026,7 @@ def api_packages_merge(data: dict = Body(...), user=U):
            "in_use_procs": ", ".join(list(dict.fromkeys(x.strip() for p in pkgs for x in str(p.get("in_use_procs") or "").split(",")
                                                         if x.strip()))[:inuse.MAX_PROCS]) or None,
            "in_use_ignore": 1 if pkgs and all(p.get("in_use_ignore") for p in pkgs) else 0,
+           "in_use_stage": 0 if any(p.get("in_use_stage") == 0 for p in pkgs) else 1,
            "allow_duplicate": bool(data.get("allow_duplicate"))}  # 2.32.5: as when saving (main admins only)
     # Then scan: as with the individual packages - a common profile directly, different ones as "Scannen" steps at the end
     prof = []
@@ -4231,7 +4234,8 @@ SETTING_BOUNDS = {"repo_upload_max_mb": (1, 102400), "repo_tenant_quota_mb": (0,
                   "rule_retry_hours": (1, 8760), "session_idle_minutes": (5, 720), "kiosk_max_per_day": (1, 500),
                   "dns_cache_minutes": (0, 1440), "identity_recheck_hours": (1, 168), "winget_release_days": (1, 365),
                   "wol_repeat": (1, 10), "wol_wait_seconds": (0, 900),
-                  "inuse_enabled": (0, 1), "inuse_retry_minutes": (5, 1440), "inuse_warn_days": (1, 365)}
+                  "inuse_enabled": (0, 1), "inuse_retry_minutes": (5, 1440), "inuse_warn_days": (1, 365),
+                  "inuse_stage": (0, 1)}
 
 
 # --- Remote sessions (RDP/VNC in the browser) -------------------------------------------------

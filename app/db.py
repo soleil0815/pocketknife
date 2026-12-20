@@ -129,6 +129,14 @@ CREATE TABLE IF NOT EXISTS inuse_postponed(
   prog TEXT, label TEXT, procs TEXT, spec TEXT, since TEXT, last_check TEXT, next_try TEXT, checks INTEGER DEFAULT 0,
   PRIMARY KEY(schedule_id, computer_id, prog));
 
+-- 2.68.19: update lock - a postponed update put on the computer, installed there at the next start (bereit.py)
+CREATE TABLE IF NOT EXISTS staged(
+  id INTEGER PRIMARY KEY, computer_id INTEGER REFERENCES computers(id) ON DELETE CASCADE,
+  schedule_id INTEGER, prog TEXT, deployment_id INTEGER, target_id INTEGER, token TEXT, fingerprint TEXT,
+  label TEXT, state TEXT, bytes INTEGER DEFAULT 0, files INTEGER DEFAULT 0, created TEXT, updated TEXT,
+  last_check TEXT, note TEXT,
+  UNIQUE(computer_id, schedule_id, prog));
+
 CREATE TABLE IF NOT EXISTS update_rules(
   id INTEGER PRIMARY KEY, name TEXT, enabled INTEGER DEFAULT 1, mode TEXT DEFAULT 'all',
   winget_ids TEXT, exclude_ids TEXT, collection_id INTEGER, days TEXT DEFAULT '1,2,3,4,5,6,7',
@@ -304,6 +312,8 @@ DEFAULT_SETTINGS = {
     "deploy_timeout_minutes": 60,
     # 2.56.0: update lock - schedules do not install while the program is open in a user session (inuse.py)
     "inuse_enabled": 1, "inuse_retry_minutes": 30, "inuse_warn_days": 7,
+    # 2.68.19: postponed updates are put on the computer and installed at the next start (bereit.py)
+    "inuse_stage": 1,
     "inuse_exempt": "Google.Chrome*\nMicrosoft.Edge*\nBrave.Brave*",
     # 2.68.11: background helpers of a program that run without its window - they do not count as "open"
     "inuse_background": "AdobeCollabSync.exe\nAdobeARM.exe\nAdobeARMHelper.exe\n*Updater.exe\n*Update.exe\njusched.exe",
@@ -568,6 +578,7 @@ MIGRATIONS = [
     ("packages", "notify_user", "TEXT"),
     ("packages", "in_use_procs", "TEXT"),       # 2.56.0: update lock - process names that must not be running
     ("packages", "in_use_ignore", "INTEGER DEFAULT 0"),  # 2.56.0: install even while the program is open
+    ("packages", "in_use_stage", "INTEGER DEFAULT 1"),   # 2.68.19: postponed -> put on the computer, install at the next start
     ("schedules", "kind", "TEXT DEFAULT 'packages'"),
     ("schedules", "winget", "TEXT"),
     ("schedules", "window", "TEXT"),

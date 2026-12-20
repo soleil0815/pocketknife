@@ -693,6 +693,13 @@ def _inuse(since):
                                       "AND finished_at >= ?", (inuse.PREFIX + "%", since), 0),
         "packages_with_in_use_procs": db.val("SELECT COUNT(*) FROM packages WHERE COALESCE(in_use_procs, '') <> ''", default=0),
         "packages_in_use_ignore": db.val("SELECT COUNT(*) FROM packages WHERE in_use_ignore=1", default=0),
+        # 2.68.19: put on the computer for the next start - entries by state (count, bytes, oldest), what happened since
+        # the start (staged/replaced/collected ok-failed/changed files/withdrawn/removed) and why not staged (counts)
+        "stage_enabled": bool(db.setting("inuse_stage")),
+        "packages_stage_off": db.val("SELECT COUNT(*) FROM packages WHERE in_use_stage=0", default=0),
+        "staged": __import__("app.bereit", fromlist=["summary"]).summary(),
+        "staged_results_in_period": db.val("SELECT COUNT(*) FROM deployment_targets WHERE message LIKE 'Beim Start%' "
+                                           "AND finished_at >= ?", (since,), 0),
         # 2.68.12: Windows notifications - results by code since start (16 = session locked/disconnected, 13 = no answer)
         "notification_results_since_start": {str(k): v for k, v in sorted(__import__("app.toast", fromlist=["RESULT_COUNTS"]).RESULT_COUNTS.items())},
         # 2.64.0: break check only for packages switched on
@@ -1085,7 +1092,9 @@ Dateien
                        Abstürze je POCKET-KNIFE-Funktion),
                        eigener Code mit PowerShell-Hinweisen (Anzahl Scanner/Tools/Pakete, Hinweise je Art),
                        Updatesperre (Prüfungen: geöffnet/frei/unbekannt/Fehler, ignorierte Hintergrund-Prozesse, zurückgestellte Ziele,
-                       längste Wartezeit, Einstellungen, Nutzung in Paketen und Zeitplänen – nur Anzahlen),
+                       längste Wartezeit, Einstellungen, Nutzung in Paketen und Zeitplänen; ab 2.68.19 lokal für den
+                       nächsten Start abgelegte Updates: Anzahl, Größe, Alter, Ergebnisse, veränderte Dateien,
+                       Gründe ohne Ablage – nur Anzahlen),
                        gelbes Warnzeichen (wie viele Scanner/Tools/Scanprofile/Sammlungen/Pakete es tragen,
                        Gründe nach Art, Exporte/Importe von Tools, Scannern, Profilen, Sammlungen – nur Anzahlen),
                        zuletzt geöffnete Computer (wie viele Benutzer die Reiter nutzen),

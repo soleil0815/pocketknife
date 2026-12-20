@@ -50,8 +50,23 @@ try {
     if ($old) { $t | Remove-CimInstance -ErrorAction SilentlyContinue }
   }
   $pkBase = Join-Path $env:windir 'Temp\PocketKnife'
-  Get-ChildItem -LiteralPath $pkBase -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt $pkOld } |
+  Get-ChildItem -LiteralPath $pkBase -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt $pkOld -and $_.Name -ne 'Bereit' } |
     ForEach-Object { & cmd.exe /c rmdir /s /q "$($_.FullName)" 2>$null }
+  # 2.68.19: updates put on the computer for the next start (bereit.py) - no clutter: older than 30 days, half-copied
+  # (no start script after a day) and start tasks without their folder are removed
+  $pkRdy = Join-Path $pkBase 'Bereit'
+  $pkRdyOld = (Get-Date).AddDays(-30)
+  foreach ($pkD in @(Get-ChildItem -LiteralPath $pkRdy -Directory -Force -ErrorAction SilentlyContinue)) {
+    $pkM = Join-Path $pkD.FullName 'pk_run.ps1'
+    $pkHas = Test-Path -LiteralPath $pkM
+    if ($pkD.CreationTime -lt $pkRdyOld -or (-not $pkHas -and $pkD.CreationTime -lt (Get-Date).AddDays(-1))) {
+      foreach ($t in @(PK-TaskList '\POCKETKNIFE\Bereit\' ('PKB_' + $pkD.Name))) { if ((PK-TaskState $t) -ne 'Running') { $t | Remove-CimInstance -ErrorAction SilentlyContinue } }
+      & cmd.exe /c rmdir /s /q "$($pkD.FullName)" 2>$null
+    }
+  }
+  foreach ($t in @(PK-TaskList '\POCKETKNIFE\Bereit\' 'PKB_*')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $pkRdy $t.TaskName.Substring(4)))) { $t | Remove-CimInstance -ErrorAction SilentlyContinue }
+  }
 } catch {}
 $r.extra = $e
 'PKJSON:' + ($r | ConvertTo-Json -Depth 6 -Compress)

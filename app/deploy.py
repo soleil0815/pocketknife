@@ -20,7 +20,7 @@ PKG_FIELDS = ["name", "version", "description", "type", "winget_id", "winget_act
               "winget_scope", "extra_args", "folder", "install_type", "install_file", "arguments", "script",
               "success_codes", "detect_name", "timeout_min", "reboot", "rescan",
               "steps", "conditions", "run_as", "tenant_id", "folder_name", "rescan_profile_id", "notify_user",
-              "in_use_procs", "in_use_ignore"]
+              "in_use_procs", "in_use_ignore", "in_use_stage"]
 JSON_FIELDS = ("steps", "conditions")
 
 
@@ -1632,21 +1632,47 @@ def _in_use(d, p, c, tid):
     except Exception as e:  # noqa: BLE001 - the check must never stop a deployment by itself
         pklog.warn("deploy", f"#{d['id']}: Updatesperre nicht geprüft: {e}", computer_id=c["id"])
         return False
+    from . import bereit
+    key = inuse.prog_key(d, p)
+    tk = bereit.ticket(c["id"], d["schedule_id"], key)
     if res["state"] == "error":
         # Not determinable (e.g. CIM broken): install as before, but say so
         pklog.warn("deploy", f"#{d['id']} {p.get('name')} auf {c['name']}: Updatesperre nicht prüfbar ({res['error']}) – "
                              "wird installiert wie ohne Sperre.", computer_id=c["id"])
-        return False
     if res["state"] != "busy":
-        return False
+        if not tk:
+            return False
+        # 2.68.19: it lies ready on the computer - only one installs: take the local copy back first
+        w = bereit.withdraw(tk)
+        if w in ("free", "done"):
+            return False   # live as usual ("done": the start task was faster - the detection says "Bereits installiert")
+        msg = (f"{inuse.PREFIX}{res['label']} wird gerade beim Start lokal installiert – Ergebnis folgt" if w == "running" else
+               f"{inuse.PREFIX}{res['label']} liegt lokal bereit, die Ablage ist gerade nicht erreichbar – neuer Versuch "
+               f"in {inuse.retry_minutes()} Minuten")
+        _set(tid, status="skipped", message=msg[:1000], finished_at=util.now(), steps="[]")
+        try:
+            inuse.postpone(d["schedule_id"], c["id"], key, res["label"], res["procs"], prog)
+        except Exception as e:  # noqa: BLE001
+            pklog.warn("deploy", f"#{d['id']}: Zurückstellung nicht gespeichert: {e}", computer_id=c["id"])
+        return True
     msg = inuse.message(res)
     _set(tid, status="skipped", message=msg, finished_at=util.now(),
          output=f"Geöffnet in einer Benutzersitzung: {', '.join(res['procs'])}", steps="[]")
     pklog.info("deploy", f"#{d['id']} {p.get('name')} auf {c['name']}: {msg}", computer_id=c["id"])
     try:
-        inuse.postpone(d["schedule_id"], c["id"], inuse.prog_key(d, p), res["label"], res["procs"], prog)
+        inuse.postpone(d["schedule_id"], c["id"], key, res["label"], res["procs"], prog)
     except Exception as e:  # noqa: BLE001
         pklog.warn("deploy", f"#{d['id']}: Zurückstellung nicht gespeichert: {e}", computer_id=c["id"])
+    if bereit.enabled():
+        # 2.68.19: put it on the computer - installed when it starts next (before VPN and logon)
+        from . import steps
+        _set(tid, message=msg + " – lege lokal ab …")
+        runner = steps.Runner(d["id"], tid, c, cancel=lambda: False, set_status=lambda m: None, user=d.get("created_by"))
+        ok, note = bereit.stage(c, d, p, tid, key, res["label"], runner)
+        procs = ", ".join(res["procs"][:5]) + (" …" if len(res["procs"]) > 5 else "")
+        msg = (f"{inuse.PREFIX}{res['label']} ist geöffnet ({procs}) – {note}, wird beim Schließen oder beim nächsten Start "
+               "installiert" if ok else f"{msg} (nicht lokal abgelegt: {note})")
+        _set(tid, message=msg[:1000])
     return True
 
 
@@ -1875,6 +1901,8 @@ def recover_orphans():
                      WHERE t.deployment_id = d.id AND t.status IN ('running', 'queued', 'offline'))"""):
         _finish_check(d["id"])
     resume_offline()  # 2.68.18: safety net - waiting targets of computers that are reachable again
+    from . import bereit
+    bereit.check_async()  # 2.68.19: results of start tasks, removals that were not possible before
     # 2.46: safety net for chains - a waiting target whose previous package is finished (kick lost, e.g. abort)
     for r in db.q("""SELECT t.id, t.deployment_id FROM deployments d JOIN deployment_targets t ON t.deployment_id = d.id
                      JOIN deployment_targets pt ON pt.deployment_id = d.chain_prev AND pt.computer_id = t.computer_id
