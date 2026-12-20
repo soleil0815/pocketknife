@@ -2,6 +2,13 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.68.18 (20.12.2026)
+- **Deploy by hand - "Bei Heartbeat":** new checkbox below "Zeitpunkt" in the deploy dialog. Computers that are off or not reachable via WinRM no longer fail: their target waits with the new status "Wartet auf Heartbeat" (`offline`) and starts as soon as the heartbeat reaches the computer again - no schedule, no Wake-on-LAN, no time limit. The deployment stays "Läuft" until then; "Abbrechen" ends the waiting; a retry keeps the option; a deleted computer ends its waiting target as failed. Packages, several packages (chains wait too), winget IDs (also cache and update package). Safety net every minute for reachable computers. Without the checkbox nothing changes
+- **Schedules:** a waiting target counts as running for the same winget ID (no duplicate update)
+- **Diagnostic package:** number of deployments "Bei Heartbeat" and of waiting targets
+- Help (de/en)
+- **Self-test:** wait, resume at the heartbeat (only once, only the right computer), cancel, retry, deleted computer, without the option as before, API/chain/hook wiring, UI
+
 ## pocketknife-2.68.17 (19.12.2026)
 - **Computer overview - "Letzter Scan":** the section "Scan" shows which scan profile ran last and who started it (schedule or by hand with the user name); while a scan runs, its profile with "läuft gerade". Taken from the scan history (no new data)
 - Help (de/en)

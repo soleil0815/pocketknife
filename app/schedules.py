@@ -378,7 +378,7 @@ def winget_candidates(s, cids=None, online_only=True, fresh=False, why=None):
         return not r or (finished or "") > r
     running = {(r["computer_id"], (r["wid"] or "").lower()) for r in db.q(
         """SELECT t.computer_id, json_extract(d.package_json, '$.winget_id') wid FROM deployment_targets t
-           JOIN deployments d ON d.id = t.deployment_id WHERE t.status IN ('queued','running')""")}
+           JOIN deployments d ON d.id = t.deployment_id WHERE t.status IN ('queued','running','offline')""")}
     failed_recent = {} if fresh else {
         (r["computer_id"], (r["wid"] or "").lower()): r["finished_at"] for r in db.q(
             """SELECT t.computer_id, json_extract(d.package_json, '$.winget_id') wid, MAX(t.finished_at) finished_at

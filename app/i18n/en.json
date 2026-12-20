@@ -7022,5 +7022,11 @@
  "Erzwingen": "Force",
  "Überspringt die Prüfung „bereits installiert“; winget läuft mit install --force, der winget-Cache installiert seine Version auch über eine gleiche oder neuere. Für Reparaturen und Reste (z. B. nur noch der Python Launcher da). Zeitpläne und Regeln erzwingen nie.": "Skips the check “already installed”; winget runs with install --force, the winget cache installs its version even over the same or a newer one. For repairs and leftovers (e.g. only the Python Launcher left). Schedules and rules never force.",
  "von Hand (": "by hand (",
- "{0} – läuft gerade": "{0} – running now"
+ "{0} – läuft gerade": "{0} – running now",
+ "Wartet – Computer offline, läuft sobald er online ist (Heartbeat)": "Waiting – computer offline, runs as soon as it is online (heartbeat)",
+ "{0} wartende Bereitstellungsziele gestartet – Computer wieder online.": "{0} waiting deployment targets started – computer online again.",
+ "Wartende Bereitstellungsziele nicht gestartet: {0}": "Waiting deployment targets not started: {0}",
+ " Bei Heartbeat – ausgeschaltete Computer bekommen es, sobald sie online sind": " On heartbeat – computers that are switched off get it as soon as they are online",
+ "Ohne Haken schlägt die Bereitstellung bei ausgeschalteten Computern fehl. Mit Haken warten sie („Wartet auf Heartbeat“) – ohne Zeitlimit, ohne Wake-on-LAN; „Abbrechen“ beendet das Warten.": "Without the checkbox the deployment fails on computers that are switched off. With it they wait (“Waiting for heartbeat”) – no time limit, no Wake-on-LAN; “Cancel” ends the waiting.",
+ "Wartet auf Heartbeat": "Waiting for heartbeat"
 }

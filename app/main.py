@@ -3463,13 +3463,14 @@ def api_deploy(data: dict = Body(...), user=U):
         if access.scoped(user) and not ids:
             _err("Keine Computer aus Ihrem Bereich ausgewählt.")
         force = bool(data.get("force"))  # 2.68.16: "Erzwingen" - only by hand in this dialog
+        hb = bool(data.get("on_heartbeat"))  # 2.68.18: "Bei Heartbeat" - offline computers get it when they come online
         if len(pids) > 1:
             # 2.46: several packages: one deployment per package (own entry), chained - per computer one after another
             pkg = deploy.composite(pids, stop_on_fail=bool(data.get("stop_on_fail", True)))
             from . import steps as _steps
             _ids, ignored = deploy.tenant_filter(_steps.expand(pkg), sorted(set(ids)))
             dids = deploy.create_chain(pids, ids, user["username"], stop_on_fail=bool(data.get("stop_on_fail", True)),
-                                       scheduled_at=sched or None, target_label=label, force=force)
+                                       scheduled_at=sched or None, target_label=label, force=force, on_heartbeat=hb)
             return {"id": dids[0], "ids": dids, "ignored": ignored}
         if len(pids) == 1:
             data["package_id"] = pids[0]
@@ -3482,10 +3483,12 @@ def api_deploy(data: dict = Body(...), user=U):
                 pkg = deploy.forced(pkg)
             from . import steps as _steps
             _ids, ignored = deploy.tenant_filter(_steps.expand(pkg), sorted(set(ids)))
-            did = deploy.create(pkg, ids, user["username"], sched or None, package_id=row["id"], target_label=label)
+            did = deploy.create(pkg, ids, user["username"], sched or None, package_id=row["id"], target_label=label,
+                                on_heartbeat=hb)
             return {"id": did, "ignored": ignored}
         elif data.get("winget_bootstrap"):
-            did = deploy.create(deploy.adhoc_bootstrap(), ids, user["username"], sched or None, target_label=label)
+            did = deploy.create(deploy.adhoc_bootstrap(), ids, user["username"], sched or None, target_label=label,
+                                on_heartbeat=hb)
         elif data.get("winget_id"):
             wid, act = data["winget_id"].strip(), data.get("action") or "upgrade"
             if force and act in ("install", "upgrade"):
@@ -3494,19 +3497,19 @@ def api_deploy(data: dict = Body(...), user=U):
             if up:
                 # 2.41: own update package for this winget ID (current state, all steps)
                 return {"id": deploy.update_with_package(up, wid, ids, user["username"], scheduled_at=sched or None,
-                                                         target_label=label), "update_package": up["name"]}
+                                                         target_label=label, on_heartbeat=hb), "update_package": up["name"]}
             wg, cache, skip, ce = wingetcache.split(wid, sorted(set(ids))) if act == "upgrade" else (ids, [], [], None)
             did = None
             if cache:
                 # 2.35: computers without winget get the package from the winget cache
                 row, cpkg = wingetcache.package_for(ce)
                 did = deploy.create(deploy.forced(cpkg) if force else cpkg, cache, user["username"], sched or None,
-                                    package_id=row["id"], target_label=label)
+                                    package_id=row["id"], target_label=label, on_heartbeat=hb)
             if wg or not cache:
                 pkg = deploy.adhoc_winget(wid, act)
                 if force and act == "install":
                     pkg = deploy.forced(pkg)
-                did2 = deploy.create(pkg, wg or ids, user["username"], sched or None, target_label=label)
+                did2 = deploy.create(pkg, wg or ids, user["username"], sched or None, target_label=label, on_heartbeat=hb)
                 return {"id": did2, "cache_id": did, "skipped": len(skip) if wg else 0}
             return {"id": did, "cache": True, "skipped": len(skip)}
         else:

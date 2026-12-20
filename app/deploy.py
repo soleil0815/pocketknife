@@ -952,7 +952,7 @@ def forced(pkg):
 
 
 def create_chain(package_ids, computer_ids, user, stop_on_fail=True, scheduled_at=None, source="manual", name_prefix=None,
-                 schedule_id=None, start_now=True, target_label=None, force=False):
+                 schedule_id=None, start_now=True, target_label=None, force=False, on_heartbeat=False):
     """2.46: several packages = one deployment PER PACKAGE (own entry, status, repeat), chained: on every computer the
     next package starts only when the previous one is finished there; with stop_on_fail it is skipped there if the
     previous one did not succeed. Restart and rescan only once at the end (last package: strongest restart of all,
@@ -989,6 +989,7 @@ def create_chain(package_ids, computer_ids, user, stop_on_fail=True, scheduled_a
                 pkg["rescan"] = 0
         nm = f"{name_prefix}: {pkg['name']}" if name_prefix else pkg["name"]
         did = create(pkg, computer_ids, user, scheduled_at, source=source, name=nm, package_id=pid, schedule_id=schedule_id,
+                     on_heartbeat=on_heartbeat,
                      start_now=False, target_label=target_label)
         if n > 1:
             db.ex("UPDATE deployments SET chain_id=?, chain_prev=?, chain_pos=?, chain_len=?, chain_stop=? WHERE id=?",
@@ -1018,7 +1019,7 @@ def _chain_gate(did, tid):
                  "WHERE t.deployment_id=? AND t.computer_id=?", (d["chain_prev"], cid))
     if not prev:
         return "run"                       # the previous package has no target here (e.g. tenant) - nothing to wait for
-    if prev["status"] in ("queued", "running"):
+    if prev["status"] in ("queued", "running", "offline"):
         db.ex("UPDATE deployment_targets SET message=? WHERE id=? AND status='queued'",
               (f"Wartet auf „{prev['name']}“", tid))
         return "wait"
@@ -1091,10 +1092,12 @@ def strongest_reboot(values):
 
 
 def create(pkg, computer_ids, user, scheduled_at=None, source="manual", rule_id=None, name=None, package_id=None,
-           schedule_id=None, start_now=True, target_label=None):
+           schedule_id=None, start_now=True, target_label=None, on_heartbeat=False):
     from . import integrity, steps
     validate_package(pkg)
     pkg = steps.expand(pkg)
+    if on_heartbeat:
+        pkg = {**pkg, "on_heartbeat": True}  # 2.68.18: "Bei Heartbeat" - offline targets wait instead of failing
     ids = sorted({int(i) for i in computer_ids})
     if not ids:
         raise ValueError("Keine Zielcomputer ausgewählt.")
@@ -1204,9 +1207,10 @@ def _interrupt(did, msg):
 def cancel(did, user=None):
     db.ex("UPDATE deployments SET status='cancelled', finished_at=? WHERE id=? AND status IN ('queued','scheduled','running')",
           (util.now(), did))
-    queued = [r["id"] for r in db.q("SELECT id FROM deployment_targets WHERE deployment_id=? AND status='queued'", (did,))]
+    queued = [r["id"] for r in db.q("SELECT id FROM deployment_targets WHERE deployment_id=? AND status IN ('queued','offline')",
+                                    (did,))]
     db.ex("UPDATE deployment_targets SET status='cancelled', message='Abgebrochen', finished_at=? "
-          "WHERE deployment_id=? AND status='queued'", (util.now(), did))
+          "WHERE deployment_id=? AND status IN ('queued','offline')", (util.now(), did))
     for tid in queued:
         _after_target(did, tid)
     pklog.info("deploy", f"Bereitstellung #{did} abgebrochen.", user=user)
@@ -1242,7 +1246,8 @@ def source_package(d, current=False):
         if not any(cur["steps"].values()):
             raise ValueError("Die wiederholten Schritte gibt es im geänderten Paket nicht mehr – bitte das Paket neu "
                              "bereitstellen.")
-    return forced(cur) if snap.get("force") else cur  # 2.68.16: a forced deployment stays forced when repeated
+    cur = forced(cur) if snap.get("force") else cur  # 2.68.16: a forced deployment stays forced when repeated
+    return {**cur, "on_heartbeat": True} if snap.get("on_heartbeat") else cur  # 2.68.18: stays "Bei Heartbeat" too
 
 
 def redeploy(did, failed_only, user, current=False):
@@ -1521,6 +1526,10 @@ def _run_target(did, tid):
         return  # aborted in the meantime (cancel() reports to the schedule itself) or already in progress
     from . import presence
     online, winrm = presence.probe(c)  # never install on a foreign device under a stale address
+    if not winrm and p.get("on_heartbeat"):
+        # 2.68.18: "Bei Heartbeat" - not a failure: the target waits and starts when the heartbeat sees the computer
+        _set(tid, status="offline", message=OFFLINE_MSG, started_at=None)
+        return
     if not winrm:
         prob = db.q1("SELECT addr_problem, addr_detail FROM computers WHERE id=?", (c["id"],)) or {}
         _set(tid, status="failed", message=(f"Nicht ausgeführt – {prob['addr_detail']}" if prob.get("addr_problem")
@@ -1740,8 +1749,45 @@ def _wait_for_orphans(c, host, did, tid):
             time.sleep(5)
 
 
+OFFLINE_MSG = "Wartet – Computer offline, läuft sobald er online ist (Heartbeat)"
+
+
+def resume_offline(cids=None):
+    """2.68.18: "Bei Heartbeat" - targets waiting because their computer was offline start as soon as the heartbeat reaches
+    the computer again (cids: reachable computers of this heartbeat; None: all computers marked reachable). Targets of
+    deleted computers end as failed. No time limit - cancelling the deployment ends the waiting."""
+    gone = db.q("""SELECT t.id, t.deployment_id FROM deployment_targets t LEFT JOIN computers c ON c.id = t.computer_id
+                   WHERE t.status='offline' AND c.id IS NULL""")
+    for r in gone:
+        if db.ex_count("UPDATE deployment_targets SET status='failed', message='Computer existiert nicht mehr', finished_at=? "
+                       "WHERE id=? AND status='offline'", (util.now(), r["id"])):
+            _after_target(r["deployment_id"], r["id"])
+            _finish_check(r["deployment_id"])
+    if cids is None:
+        rows = db.q("""SELECT t.id, t.deployment_id FROM deployment_targets t JOIN computers c ON c.id = t.computer_id
+                       JOIN deployments d ON d.id = t.deployment_id
+                       WHERE t.status='offline' AND d.status='running' AND c.online=1 AND c.winrm=1""")
+    else:
+        ids = sorted({int(x) for x in cids})
+        if not ids:
+            return 0
+        q = ",".join("?" * len(ids))
+        rows = db.q(f"""SELECT t.id, t.deployment_id FROM deployment_targets t JOIN deployments d ON d.id = t.deployment_id
+                        WHERE t.status='offline' AND d.status='running' AND t.computer_id IN ({q})""", tuple(ids))
+    n = 0
+    for r in rows:
+        # atomically back to "queued" - a simultaneous cancel or a second heartbeat wins/loses cleanly
+        if db.ex_count("UPDATE deployment_targets SET status='queued', message='Computer wieder online – startet …' "
+                       "WHERE id=? AND status='offline'", (r["id"],)):
+            pool().submit(_run_target_safe, r["deployment_id"], r["id"])
+            n += 1
+    if n:
+        pklog.info("deploy", f"{n} wartende Bereitstellungsziele gestartet – Computer wieder online.")
+    return n
+
+
 def _finish_check(did):
-    open_ = db.val("SELECT COUNT(*) FROM deployment_targets WHERE deployment_id=? AND status IN ('queued','running')",
+    open_ = db.val("SELECT COUNT(*) FROM deployment_targets WHERE deployment_id=? AND status IN ('queued','running','offline')",
                    (did,), 0)
     if open_:
         return
@@ -1826,13 +1872,14 @@ def recover_orphans():
         pklog.warn("deploy", f"{n} hängengebliebene Bereitstellungsziele ohne aktiven Lauf beendet – auf den Computern wird "
                              "aufgeräumt, sobald sie erreichbar sind.")
     for d in db.q("""SELECT id FROM deployments d WHERE status='running' AND NOT EXISTS (SELECT 1 FROM deployment_targets t
-                     WHERE t.deployment_id = d.id AND t.status IN ('running', 'queued'))"""):
+                     WHERE t.deployment_id = d.id AND t.status IN ('running', 'queued', 'offline'))"""):
         _finish_check(d["id"])
+    resume_offline()  # 2.68.18: safety net - waiting targets of computers that are reachable again
     # 2.46: safety net for chains - a waiting target whose previous package is finished (kick lost, e.g. abort)
     for r in db.q("""SELECT t.id, t.deployment_id FROM deployments d JOIN deployment_targets t ON t.deployment_id = d.id
                      JOIN deployment_targets pt ON pt.deployment_id = d.chain_prev AND pt.computer_id = t.computer_id
                      WHERE d.chain_prev IS NOT NULL AND d.status IN ('queued','running') AND t.status='queued'
-                     AND pt.status NOT IN ('queued','running')"""):
+                     AND pt.status NOT IN ('queued','running','offline')"""):
         pool().submit(_run_target_safe, r["deployment_id"], r["id"])
     return n
 
