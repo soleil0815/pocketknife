@@ -5239,6 +5239,195 @@ async function scheduleDlg(id, preset = {}) {
 }
 
 // --- Settings: Tenants ----------------------------------------------------------------
+// 2.68.20: data protection - record of processing activities (Art. 30 GDPR) for the data protection officer.
+// POCKET KNIFE fills in what it knows itself (data, periods, measures); the admin adds controller, DPO and more.
+const PRIVACY_DEF = {
+  title: 'Zentrale Verwaltung, Inventarisierung und Softwareverteilung der Windows-Computer mit POCKET KNIFE',
+  purposes: 'Sicherer und ordnungsgemäßer Betrieb der IT: Inventarisierung von Hard- und Software, Verteilung und Aktualisierung von Software und Sicherheitsupdates, Fehlersuche und Fernunterstützung, Nachweis durchgeführter Änderungen.',
+  legal_basis: 'Art. 6 Abs. 1 lit. b DSGVO (Durchführung des Beschäftigungsverhältnisses), lit. c in Verbindung mit Art. 32 DSGVO (Sicherheit der Verarbeitung) und lit. f DSGVO (berechtigtes Interesse an einem sicheren, funktionsfähigen IT-Betrieb). Bitte mit dem Datenschutzbeauftragten prüfen und anpassen.',
+  subjects: 'Beschäftigte und andere Personen, die die verwalteten Computer nutzen; Administratoren von POCKET KNIFE; Nutzer des Software-Kiosks.',
+  recipients: 'Intern: die IT-Administration (Hauptadministratoren für alle Computer, OU-Administratoren nur für die Computer ihres Mandanten). Extern: keine – außer einem beauftragten IT-Dienstleister (dann die Auftragsverarbeitung nach Art. 28 DSGVO hier ergänzen).',
+  transfer: 'Keine. POCKET KNIFE läuft vollständig im eigenen Netz; personenbezogene Daten werden nicht an Dritte oder in Drittländer übermittelt.',
+  codetermination: 'POCKET KNIFE kann technisch Rückschlüsse auf Verhalten oder Leistung zulassen (z. B. angemeldeter Benutzer, laufende Programme). Eine Betriebs- oder Dienstvereinbarung mit dem Betriebs- bzw. Personalrat prüfen (§ 87 Abs. 1 Nr. 6 BetrVG bzw. Personalvertretungsrecht).',
+};
+const PRIVACY_FIELDS = [
+  ['Verantwortlicher (Art. 4 Nr. 7 DSGVO)', [
+    ['controller_name', 'Name / Organisation', 'input', 'z. B. Firma GmbH'],
+    ['controller_address', 'Anschrift', 'area', 'Straße, PLZ Ort'],
+    ['controller_contact', 'Kontakt', 'input', 'Telefon, E-Mail'],
+    ['controller_rep', 'Vertreten durch', 'input', 'z. B. Geschäftsführung']]],
+  ['Datenschutzbeauftragter', [
+    ['dpo_name', 'Name', 'input', ''],
+    ['dpo_contact', 'Kontakt', 'input', 'Telefon, E-Mail']]],
+  ['Ansprechpartner IT-Betrieb', [
+    ['it_name', 'Name / Abteilung', 'input', ''],
+    ['it_contact', 'Kontakt', 'input', '']]],
+  ['Verarbeitung', [
+    ['title', 'Bezeichnung', 'input', ''],
+    ['purposes', 'Zwecke', 'area', ''],
+    ['legal_basis', 'Rechtsgrundlage', 'area', ''],
+    ['subjects', 'Betroffene Personen', 'area', ''],
+    ['recipients', 'Empfänger', 'area', ''],
+    ['transfer', 'Übermittlung in Drittländer', 'area', ''],
+    ['codetermination', 'Betriebs- / Personalrat', 'area', ''],
+    ['toms_extra', 'Weitere technische und organisatorische Maßnahmen', 'area', 'z. B. Zutrittskontrolle zum Serverraum, Datensicherung extern, Schulungen'],
+    ['notes', 'Anmerkungen', 'area', '']]],
+];
+
+// The document (DOM - the language switch translates the fixed texts; entered texts are marked data-notr)
+function privacyDoc(rec, f) {
+  const v = (k) => (rec[k] || (PRIVACY_DEF[k] ? tr(PRIVACY_DEF[k]) : '')).trim();
+  const user = (t) => h('span', { 'data-notr': '' }, t);
+  const para = (t) => h('div.pv-text', { 'data-notr': '' }, t);
+  const sec = (n, title, ...body) => h('section', h('h2', `${n}. `, tr(title)), ...body);
+  const kv = (rows) => h('table.pv-kv', h('tbody', rows.filter((r) => r[1]).map(([k, x]) => h('tr', h('th', k), h('td', typeof x === 'string' ? user(x) : x)))));
+  const days = (n) => tr('{0} Tage').replace('{0}', n);
+  const r = f.retention;
+  const mods = (f.modules || []).filter((m) => m.personal);
+  const MOD_DATA = {
+    computer: 'angemeldeter Benutzer und Zustand der Benutzersitzungen',
+    applications: 'installierte Programme, auch pro Benutzer installierte (mit Benutzerprofil)',
+    environment: 'Umgebungsvariablen (können Benutzernamen und Pfade enthalten)',
+    local_groups: 'Mitglieder lokaler Gruppen (z. B. Administratoren)',
+    local_users: 'lokale Benutzerkonten (Name, aktiviert, letzte Anmeldung)',
+    printers: 'Drucker (Namen können Personen oder Räume nennen)',
+    processes: 'laufende Prozesse',
+    tasks: 'geplante Aufgaben (Konto, unter dem sie laufen)',
+    disk_usage: 'Ordnergrößen (Ordnernamen, z. B. Benutzerprofile)',
+    active_directory: 'Angaben aus dem Active Directory zum Computer (OU, Gruppen, Beschreibung)',
+  };
+  const rows = [
+    ['Anmeldungen an POCKET KNIFE', 'Benutzername, Anzeigename, IP-Adresse, Zeitpunkte', tr('bis zur Abmeldung, spätestens nach {0} Minuten ohne Aktivität').replace('{0}', r.session_idle_minutes)],
+    ['Protokoll', 'Aktionen mit Benutzername und Zeitpunkt (wer hat was an welchem Computer getan)', days(r.log)],
+    ['Computerinventar', mods.length ? mods.map((m) => tr(MOD_DATA[m.key] || m.label)).join('; ') : tr('nur technische Angaben (Hardware, Betriebssystem, Netzwerk)'), 'solange der Computer in POCKET KNIFE geführt wird; beim Löschen sofort'],
+    ['Active Directory', 'Computerobjekte mit OU und Gruppen; Benutzerkonten nur zur Anmeldung an POCKET KNIFE', f.features.ad_sync ? 'bis zum nächsten Abgleich' : 'nur bei manuellem Abgleich'],
+    ['Softwareänderungen', 'installiert, entfernt, aktualisiert – je Computer mit Zeitpunkt', days(r.software_changes)],
+    ['Bereitstellungen', 'Paket, Computer, Ergebnis, Ausgabe der Installation, wer sie gestartet hat', days(r.deployments)],
+    ['Scan-Protokoll', 'Ergebnis je Scan, Fehlermeldungen', days(r.scan_log)],
+  ];
+  if (f.features.kiosk) rows.push(['Software-Kiosk', 'Anfragen: Benutzername, Anzeigename, Computer, Paket, Entscheidung und wer entschieden hat', days(r.deployments)]);
+  if (f.features.toast) rows.push(['Hinweise an Benutzer', 'Meldungen auf dem Bildschirm (Updates, Neustart) und die Antwort (z. B. später)', tr('im Bereitstellungsprotokoll ({0})').replace('{0}', days(r.deployments))]);
+  rows.push(['Fernsteuerung', tr('Bildschirm des Computers während der Sitzung – keine Aufzeichnung; Beginn und Ende im Protokoll; Trennung nach {0} Minuten ohne Aktivität').replace('{0}', r.remote_idle_minutes), tr('Protokoll: {0}').replace('{0}', days(r.log))]);
+  if (f.features.mail) rows.push(['E-Mail-Benachrichtigungen', 'Empfängeradressen; Inhalte von Berichten und Warnungen', 'bis zur Änderung in den Einstellungen']);
+  rows.push(['Sicherungen', 'Kopie der gesamten Datenbank (alle oben genannten Daten)', f.backup.enabled ? tr('die letzten {0} Sicherungen; ältere werden gelöscht').replace('{0}', f.backup.keep) : 'keine – Sicherung ist ausgeschaltet']);
+  const toms = [
+    f.features.https ? 'Oberfläche nur verschlüsselt (HTTPS)' : 'Achtung: Oberfläche ohne HTTPS – nur im geschützten Netz betreiben',
+    'Anmeldung nur für Mitglieder der Zugriffsgruppe im Active Directory und einen Notfallzugang; Rollen: Hauptadministratoren, OU-Administratoren (nur eigene Computer), Kiosk-Nutzer',
+    tr('Abmeldung nach {0} Minuten ohne Aktivität').replace('{0}', r.session_idle_minutes),
+    'Kennwörter, Schlüssel, LAPS- und BitLocker-Werte nur verschlüsselt gespeichert; nie im Protokoll oder im Diagnosepaket',
+    'Jede Änderung mit Benutzername im Protokoll',
+    'Löschfristen werden automatisch angewendet (Einstellungen → Wartung → Aufbewahrung & Datenbank)',
+    'Die Oberfläche lädt nichts aus dem Internet; das Diagnosepaket ist standardmäßig anonymisiert und wird nie automatisch versendet',
+    'Daten liegen nur auf dem eigenen Server (Docker-Host, Verzeichnis /data)',
+    'Fernzugriff auf Computer über WinRM mit Kerberos; Fernsteuerung nur über POCKET KNIFE, ohne Aufzeichnung',
+  ];
+  const ext = [];
+  if (f.features.winget || f.features.winget_cache) ext.push('winget-Katalog und Installationsdateien der Hersteller (Microsoft und Hersteller-Server) – ohne personenbezogene Daten');
+  if (f.features.update_check) ext.push('Prüfung auf neue POCKET-KNIFE-Versionen (github.com, einmal täglich) – ohne Daten aus dem Netz');
+  if (f.features.mail) ext.push('E-Mails über den eingetragenen Mailserver an die eingetragenen Empfänger');
+  const extra = rec.extra || [];
+  let n = 0;
+  const stamp = rec.updated ? tr('{0}, zuletzt geändert von {1}').replace('{0}', fmtDate(rec.updated)).replace('{1}', rec.updated_by || '?') : tr('noch nicht gespeichert');
+  return h('div.pv-doc',
+    h('h1', 'Verzeichnis von Verarbeitungstätigkeiten'),
+    h('div.pv-sub', 'nach Art. 30 Abs. 1 DSGVO'),
+    kv([['Bezeichnung der Verarbeitung', v('title')], ['Stand', stamp], ['Erzeugt mit', `POCKET KNIFE ${f.version} – ${fmtDate(f.now)}`],
+      ['Verwaltete Computer', String(f.counts.computers)]]),
+    sec(++n, 'Verantwortlicher', kv([['Name / Organisation', rec.controller_name || '—'], ['Anschrift', rec.controller_address], ['Kontakt', rec.controller_contact], ['Vertreten durch', rec.controller_rep]])),
+    sec(++n, 'Datenschutzbeauftragter', kv([['Name', rec.dpo_name || '—'], ['Kontakt', rec.dpo_contact]])),
+    (rec.it_name || rec.it_contact) ? sec(++n, 'Ansprechpartner IT-Betrieb', kv([['Name / Abteilung', rec.it_name], ['Kontakt', rec.it_contact]])) : null,
+    sec(++n, 'Zwecke der Verarbeitung', para(v('purposes'))),
+    sec(++n, 'Rechtsgrundlage', para(v('legal_basis'))),
+    sec(++n, 'Kategorien betroffener Personen', para(v('subjects'))),
+    sec(++n, 'Kategorien personenbezogener Daten und Löschfristen',
+      h('div.pv-note', 'Von POCKET KNIFE aus den aktuellen Einstellungen und Scanprofilen ermittelt.'),
+      h('table.pv-tbl', h('thead', h('tr', h('th', 'Daten'), h('th', 'Inhalt'), h('th', 'Löschfrist'))),
+        h('tbody', rows.map(([a, b, c]) => h('tr', h('td', a), h('td', b), h('td', c))))),
+      mods.length ? h('div.pv-note', tr('Scanmodule mit Personenbezug in den Scanprofilen: {0}').replace('{0}', mods.map((m) => tr(m.label)).join(', '))) : null),
+    sec(++n, 'Empfänger', para(v('recipients'))),
+    sec(++n, 'Übermittlung in Drittländer', para(v('transfer')),
+      ext.length ? h('div', h('div.pv-note', 'Verbindungen nach außen (eingeschaltet):'), h('ul', ext.map((x) => h('li', x)))) : null),
+    sec(++n, 'Technische und organisatorische Maßnahmen (Art. 32 DSGVO)', h('ul', toms.map((x) => h('li', x))),
+      rec.toms_extra ? para(rec.toms_extra) : null),
+    sec(++n, 'Betriebs- / Personalrat', para(v('codetermination'))),
+    ...extra.map((x) => h('section', h('h2', `${++n}. `, user(x.title || tr('Abschnitt'))), para(x.text || ''))),
+    rec.notes ? sec(++n, 'Anmerkungen', para(rec.notes)) : null,
+    h('div.pv-foot', 'Vorlage aus POCKET KNIFE – keine Rechtsberatung. Bitte mit dem Datenschutzbeauftragten abstimmen.'));
+}
+
+const PRIVACY_CSS = `.pv-doc{font:13px/1.45 system-ui,Segoe UI,Arial,sans-serif;color:#111;max-width:860px}
+.pv-doc h1{font-size:20px;margin:0 0 2px}.pv-doc h2{font-size:15px;margin:18px 0 6px;border-bottom:1px solid #ccc;padding-bottom:3px}
+.pv-sub{color:#555;margin-bottom:12px}.pv-note{color:#555;font-size:12px;margin:6px 0}.pv-text{white-space:pre-wrap}
+.pv-doc table{border-collapse:collapse;width:100%;margin:4px 0}.pv-doc th,.pv-doc td{border:1px solid #ccc;padding:4px 6px;text-align:left;vertical-align:top}
+.pv-kv th{width:32%;background:#f4f4f4;font-weight:600}.pv-tbl thead th{background:#f4f4f4}
+.pv-foot{margin-top:22px;color:#555;font-size:11px;border-top:1px solid #ccc;padding-top:6px}
+@media print{.pv-doc{max-width:none}.pv-doc section{break-inside:avoid}}`;
+
+function privacyShow(rec, facts) {
+  const doc = privacyDoc(rec, facts);
+  const wrap = h('div.pv-wrap', h('style', PRIVACY_CSS), doc);
+  const html = () => `<!DOCTYPE html><html lang="${document.documentElement.lang || 'de'}"><head><meta charset="utf-8"><title>${tr('Verzeichnis von Verarbeitungstätigkeiten')}</title><style>${PRIVACY_CSS}</style></head><body>${doc.outerHTML}</body></html>`;
+  modal('Verzeichnis von Verarbeitungstätigkeiten', wrap, [
+    { label: 'Drucken', icon: 'print', close: false, onClick: () => {
+      // only the document goes to the printer
+      const host = h('div.pv-print', h('style', PRIVACY_CSS), doc.cloneNode(true));
+      document.body.appendChild(host);
+      document.body.classList.add('pv-printing');
+      const done = () => { document.body.classList.remove('pv-printing'); host.remove(); window.removeEventListener('afterprint', done); };
+      window.addEventListener('afterprint', done);
+      window.print();
+      setTimeout(done, 60000);
+    } },
+    { label: 'Als HTML speichern', icon: 'download', close: false, onClick: () => downloadText(`Verarbeitungsverzeichnis-POCKET-KNIFE-${new Date().toISOString().slice(0, 10)}.html`, html(), 'text/html;charset=utf-8') },
+    { label: 'Schließen' }], { xwide: true });
+}
+
+function privacyCard() {
+  const body = h('div.card-b', h('p.muted', 'Wird geladen …'));
+  const card = h('div.card', h('div.card-h', h('h2', 'Verzeichnis von Verarbeitungstätigkeiten (Art. 30 DSGVO)')), body);
+  (async () => {
+    let d;
+    try { d = await GET('/api/privacy'); } catch (e) { body.replaceChildren(h('p.err', e.message)); return; }
+    const rec = d.record || {};
+    const inp = {};
+    const groups = PRIVACY_FIELDS.map(([title, fields]) => h('div', h('h3.pv-h', title), h('div.form', fields.map(([k, label, kind, ph]) => {
+      const val = rec[k] ?? (PRIVACY_DEF[k] ? tr(PRIVACY_DEF[k]) : '');
+      inp[k] = kind === 'area' ? h('textarea', { rows: 3, placeholder: ph ? tr(ph) : '', style: { width: '100%' } }, val)
+        : h('input', { value: val, placeholder: ph ? tr(ph) : '', style: { width: '100%' } });
+      return field(label, inp[k]);
+    }))));
+    // own sections - e.g. joint controllers, order processing, data protection impact assessment
+    let extra = (rec.extra || []).map((x) => ({ ...x }));
+    const exBox = h('div');
+    const drawEx = () => exBox.replaceChildren(...extra.map((x, i) => h('div.pv-ex',
+      h('div.row', h('input', { value: x.title, placeholder: tr('Überschrift'), style: { flex: 1 }, oninput: (e) => { x.title = e.target.value; } }),
+        btn('Entfernen', async () => { if (await askRemove('Abschnitt entfernen?')) { extra.splice(i, 1); drawEx(); } }, { cls: 'small', icon: 'trash' })),
+      h('textarea', { rows: 3, style: { width: '100%' }, oninput: (e) => { x.text = e.target.value; } }, x.text || ''))),
+    extra.length ? null : h('p.muted.small', 'Noch keine eigenen Abschnitte.'));
+    drawEx();
+    const values = () => ({ ...Object.fromEntries(Object.entries(inp).map(([k, el]) => [k, el.value])), extra });
+    const stampEl = h('span.muted.small');
+    const stamp = (r) => stampEl.replaceChildren(r.updated ? tr('Zuletzt gespeichert: {0} von {1}').replace('{0}', fmtDate(r.updated)).replace('{1}', r.updated_by || '?') : tr('Noch nicht gespeichert.'));
+    stamp(rec);
+    body.replaceChildren(
+      h('p.muted', 'Für den Datenschutzbeauftragten: POCKET KNIFE trägt selbst ein, welche personenbezogenen Daten es verarbeitet, wie lange es sie aufbewahrt und welche Schutzmaßnahmen greifen – immer passend zu den aktuellen Einstellungen. Ergänzen Sie Verantwortlichen, Datenschutzbeauftragten und alles Weitere; vorbelegte Texte sind Vorschläge zum Anpassen. Keine Rechtsberatung.'),
+      ...groups,
+      h('h3.pv-h', 'Eigene Abschnitte'),
+      h('div.hint', 'z. B. Auftragsverarbeitung, gemeinsam Verantwortliche, Datenschutz-Folgenabschätzung, Verweis auf Betriebsvereinbarung'),
+      exBox,
+      h('div.row', btn('Abschnitt hinzufügen', () => { extra.push({ title: '', text: '' }); drawEx(); }, { cls: 'small', icon: 'plus' })),
+      h('div.row.end', stampEl,
+        btn('Verzeichnis anzeigen', async () => { const f = (await GET('/api/privacy')).facts; privacyShow({ ...rec, ...values() }, f); }, { icon: 'file' }),
+        btn('Speichern', async () => {
+          const r = await PUT('/api/privacy', values());
+          Object.assign(rec, r.record);
+          stamp(r.record);
+          toast('Gespeichert', 'ok');
+        }, { cls: 'primary' })));
+  })();
+  return card;
+}
+
 function tenantsCard() {
   const body = h('div.card-b', h('p.muted', 'Wird geladen …'));
   const card = h('div.card', h('div.card-h', h('h2', 'Mandanten'), btn('Neuer Mandant', () => tenantDlg(null), { cls: 'small', icon: 'plus' })), body);
@@ -7352,6 +7541,7 @@ async function viewSettings() {
     ['client', 'Am Client', 'bell', [toastCard, rebootCard], true],
     ['mail', 'E-Mail & Benachrichtigungen', 'mail', [mailCard(), alertsCard()], false],
     ['tenants', 'Mandanten', 'user', [tenantsCard()], false],
+    ['privacy', 'Datenschutz', 'file', [privacyCard()], false],  // 2.68.20: record of processing activities
     ['backup', 'Sicherung', 'download', [bkCard], true],
     ['maint', 'Wartung', 'gear', [maint, retCard, updatesCard(), diagCard, psCheckCard()], true],
   ];

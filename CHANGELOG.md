@@ -2,6 +2,12 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.68.20 (23.12.2026)
+- **Settings → Datenschutz - record of processing activities (Art. 30 GDPR):** for the data protection officer. POCKET KNIFE fills in itself which personal data it processes (by the functions switched on and the modules of the scan profiles), the retention periods from the settings, backups, connections to the outside and the technical and organisational measures. The admin adds controller, data protection officer, IT contact, purposes, legal basis, data subjects, recipients, third countries, works/staff council, further measures, notes and any number of own sections; pre-filled texts are suggestions. "Verzeichnis anzeigen" shows the document to print (only the document goes to the printer) or save as HTML. Entered texts are never translated by the language switch. Stored in the setting `privacy_record` (new module `privacy.py`, `GET/PUT /api/privacy`, main admins only, saving is logged)
+- **Diagnostic package:** which parts of the record are filled in and the number of own sections - never the contents
+- Help (de/en)
+- **Self-test:** fields, limits, own sections, facts from the settings, endpoints not for OU admins, diagnostics without contents, UI
+
 ## pocketknife-2.68.19 (20.12.2026)
 - **Update lock - install at the next start:** a program that is practically always open (e.g. a VPN client on a notebook that only works in the VPN) was never updated. At the first postponement POCKET KNIFE now puts the whole package on the computer (`C:\Windows\Temp\PocketKnife\Bereit\<token>`, SYSTEM/administrators only) and registers a one-time start task (SYSTEM, at system start; with Windows fast startup on also at logon). The task checks every file against a hash list, waits for other installations of POCKET KNIFE, runs the steps locally like a normal run (same wrapper, success codes, PowerShell error check), writes its result and removes itself. At the next contact POCKET KNIFE records the result in the deployment and the schedule history, rescans and cleans up (new module `bereit.py`, table `staged`)
 - **Only one installs:** if the program is closed earlier, POCKET KNIFE first takes back task and files and then installs live as usual; while the task runs, it waits for its result. A new version replaces the one lying ready. Interrupted runs are never repeated halfway. The detection in the install step prevents a downgrade
