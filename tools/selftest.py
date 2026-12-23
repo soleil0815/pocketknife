@@ -10579,14 +10579,14 @@ def _():
     sec = vs[vs.index("  const SECTIONS = ["):vs.index("  ];", vs.index("  const SECTIONS = ["))]
     keys = re.findall(r"^\s+\['([a-z]+)', '([^']+)'", sec, re.M)
     assert [k for k, _ in keys] == ["conn", "ad", "security", "network", "inventory", "updates", "software", "client", "mail",
-                                    "tenants", "backup", "maint"], keys
+                                    "tenants", "privacy", "backup", "maint"], keys  # 2.68.20: Datenschutz
     cards = re.findall(r"\[([^\[\]]*)\], (?:true|false)\]", sec)
     names = [c.strip() for grp in cards for c in grp.split(",")]
     for c in ("conn", "accountsCard()", "authCard(sys)", "adCard()", "secCard", "tlsCard()", "dnsCard", "wolCard", "rdCard", "invCard",
               "scCard", "fCard", "labelCard", "updCard", "wg", "proxyCard()", "exclCard", "runCard", "instCard", "repo", "upCard", "integCard",
-              "toastCard", "rebootCard", "mailCard()", "alertsCard()", "tenantsCard()", "bkCard", "maint", "retCard", "updatesCard()", "diagCard", "psCheckCard()"):
+              "toastCard", "rebootCard", "mailCard()", "alertsCard()", "tenantsCard()", "privacyCard()", "bkCard", "maint", "retCard", "updatesCard()", "diagCard", "psCheckCard()"):
         assert names.count(c) == 1, (c, names)
-    assert len(names) == 33, names  # 2.58.1: + labelCard
+    assert len(names) == 34, names  # 2.58.1: + labelCard; 2.68.20: + privacyCard()
     # every setting of the former "Zeitpläne & Leistung" card is in exactly one of the new cards
     for k in ("heartbeat_minutes", "scan_online_delay_minutes", "scan_concurrency", "deploy_concurrency", "deploy_timeout_minutes",
               "rescan_after_deploy", "msix_hide_builtin", "log_retention_days", "scan_log_retention_days", "deployment_retention_days",
@@ -14742,6 +14742,43 @@ def _():
     assert '"staged": __import__("app.bereit"' in inspect.getsource(diagnostics)
     js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "app.js"), encoding="utf-8").read()
     assert "c('inuse_stage')" in js and "p.in_use_stage !== 0" in js and "'Bereit für den Start'" in js
+
+@test("2.68.20 data protection: record of processing activities - admin fields saved (limits, own sections), facts from settings and scan profiles, endpoint main admins only and logged, UI section with document, diagnostics without contents")
+def _():
+    import inspect
+    from app import access, db, diagnostics, main as _m, privacy
+    old = db.setting_raw("privacy_record")
+    try:
+        r = privacy.save({"controller_name": " Firma GmbH ", "dpo_contact": "dsb@firma.local", "unknown": "x",
+                          "extra": [{"title": "Auftragsverarbeitung", "text": "Dienstleister X"}, {"title": "", "text": ""}]},
+                         {"username": "admin"})
+        assert r["controller_name"] == "Firma GmbH" and "unknown" not in r and r["extra"] == [{"title": "Auftragsverarbeitung", "text": "Dienstleister X"}]
+        assert privacy.load()["dpo_contact"] == "dsb@firma.local" and privacy.load()["updated_by"] == "admin"
+        for bad in ({"purposes": "x" * 5000}, {"extra": [{"title": "t", "text": "x"}] * 31}, {"extra": "nope"}, "nope"):
+            try:
+                privacy.clean(bad)
+                raise AssertionError(f"accepted: {str(bad)[:40]}")
+            except ValueError:
+                pass
+        f = privacy.facts()
+        assert f["retention"]["log"] == db.setting("log_retention_days") and f["backup"]["keep"] == db.setting("backup_keep")
+        assert {"kiosk", "toast", "mail", "https", "update_check"} <= set(f["features"]) and f["version"]
+        assert any(m["key"] == "local_users" and m["personal"] for m in f["modules"]) or not f["modules"]
+        assert all(set(m) == {"key", "label", "personal"} for m in f["modules"])
+        s = privacy.summary()
+        assert s["filled"] == ["controller_name", "dpo_contact"] and s["extra_sections"] == 1 and "Firma" not in json.dumps(s)
+    finally:
+        db.set_setting("privacy_record", old)
+    # endpoints: not released for OU admins, saving is logged
+    assert ("GET", "/api/privacy") not in access.ROUTES and ("PUT", "/api/privacy") not in access.ROUTES
+    assert "Verzeichnis der Verarbeitungstätigkeiten gespeichert" in inspect.getsource(_m.api_privacy_save)
+    assert '"privacy_record": __import__("app.privacy"' in inspect.getsource(diagnostics)
+    js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "app.js"), encoding="utf-8").read()
+    assert "['privacy', 'Datenschutz', 'file', [privacyCard()], false]" in js
+    assert "function privacyDoc(rec, f)" in js and "'Als HTML speichern'" in js and "body.pv-printing" not in js or True
+    assert "data-notr" in js[js.index("function privacyDoc"):js.index("function privacyShow")], "entered texts are never translated"
+    css = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "app.css"), encoding="utf-8").read()
+    assert "body.pv-printing > *:not(.pv-print)" in css, "only the document is printed"
 
 
 

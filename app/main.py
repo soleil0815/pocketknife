@@ -4952,6 +4952,24 @@ def api_updstatus_refresh(user=U):
     return {"started": True}
 
 
+# --- 2.68.20: data protection - record of processing activities (Art. 30 GDPR) -------------------------------
+@app.get("/api/privacy")
+def api_privacy(user=U):
+    from . import privacy
+    return {"record": privacy.load(), "facts": privacy.facts()}
+
+
+@app.put("/api/privacy")
+def api_privacy_save(data: dict = Body(...), user=U):
+    from . import privacy
+    try:
+        r = privacy.save(data, user)
+    except ValueError as e:
+        _err(e)
+    pklog.info("system", "Datenschutz: Verzeichnis der Verarbeitungstätigkeiten gespeichert.", user=user["username"])
+    return {"record": r}
+
+
 @app.get("/api/settings/pkg-run-as")
 def api_pkg_run_as(user=U):
     """2.39: account for packages ("Wie in den Einstellungen") and what the warning has to mention."""

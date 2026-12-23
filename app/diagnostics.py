@@ -696,6 +696,8 @@ def _inuse(since):
         # 2.68.19: put on the computer for the next start - entries by state (count, bytes, oldest), what happened since
         # the start (staged/replaced/collected ok-failed/changed files/withdrawn/removed) and why not staged (counts)
         "stage_enabled": bool(db.setting("inuse_stage")),
+        # 2.68.20: record of processing activities - which parts are filled in (never the contents)
+        "privacy_record": __import__("app.privacy", fromlist=["summary"]).summary(),
         "packages_stage_off": db.val("SELECT COUNT(*) FROM packages WHERE in_use_stage=0", default=0),
         "staged": __import__("app.bereit", fromlist=["summary"]).summary(),
         "staged_results_in_period": db.val("SELECT COUNT(*) FROM deployment_targets WHERE message LIKE 'Beim Start%' "
@@ -1094,7 +1096,8 @@ Dateien
                        Updatesperre (Prüfungen: geöffnet/frei/unbekannt/Fehler, ignorierte Hintergrund-Prozesse, zurückgestellte Ziele,
                        längste Wartezeit, Einstellungen, Nutzung in Paketen und Zeitplänen; ab 2.68.19 lokal für den
                        nächsten Start abgelegte Updates: Anzahl, Größe, Alter, Ergebnisse, veränderte Dateien,
-                       Gründe ohne Ablage – nur Anzahlen),
+                       Gründe ohne Ablage; ab 2.68.20 welche Teile des Verzeichnisses
+                       der Verarbeitungstätigkeiten ausgefüllt sind – ohne Inhalte – nur Anzahlen),
                        gelbes Warnzeichen (wie viele Scanner/Tools/Scanprofile/Sammlungen/Pakete es tragen,
                        Gründe nach Art, Exporte/Importe von Tools, Scannern, Profilen, Sammlungen – nur Anzahlen),
                        zuletzt geöffnete Computer (wie viele Benutzer die Reiter nutzen),
