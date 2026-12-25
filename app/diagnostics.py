@@ -923,6 +923,10 @@ def _inventory_info(since, an):
           "overrides": v("SELECT COUNT(*) FROM winget_overrides"),
           "update_packages": v("SELECT COUNT(*) FROM winget_update_packages"),
           # 2.63.0: winget schedules with own packages from the package list, "Verlauf zurücksetzen" rows
+          # 2.68.21: switched-off schedules without packages or targets (e.g. imported, still to be fixed)
+          "schedules_incomplete": v("SELECT COUNT(*) FROM schedules WHERE enabled=0 AND ((kind='packages' AND "
+                                    "COALESCE(json_array_length(packages), 0)=0) OR (COALESCE(json_array_length(targets, '$.computers'), 0)=0 "
+                                    "AND COALESCE(json_array_length(targets, '$.collections'), 0)=0))"),
           "schedules_own_packages_on": v("SELECT COUNT(*) FROM schedules WHERE kind='winget' AND COALESCE(json_extract(winget, '$.own_packages'), 1) != 0"),
           "schedules_own_packages_off": v("SELECT COUNT(*) FROM schedules WHERE kind='winget' AND json_extract(winget, '$.own_packages') = 0"),
           "schedule_resets": v("SELECT COUNT(*) FROM schedule_resets"),
@@ -1111,7 +1115,7 @@ Dateien
   update_status.json   Update-Status: Microsoft-Abgleich, Stände je Status, Office-Installationen je Produkt/Kanal/Version
                        leistung.json enthält außerdem: Dauer jeder Seite seit dem Start, Größe der Scan-Ergebnisse je Bereich,
                        Datenbank je Tabelle, Fernsitzungen, Hintergrundaufgaben und tägliche Läufe (mit Fehlern)
-  inventar.json        Scan-Fehler je Bereich, winget-Zuordnung (mit winget-Cache-Einträgen und solchen mit Upgrade-Schaltern bzw. eigenen Schritten bzw. Entfernen einer anderen Installationsart, Programmen, die auf einem Rechner doppelt installiert sind, vom Installer zurückgelassenen und beendeten Programmen, über den Hersteller zugeordneten Programmen, dem letzten Neuabgleich nach einem Update, Programmen mit 32- und 64-Bit-Fassung auf einem Rechner, abgelösten winget-IDs je Architektur, Cache-Einträgen mit 32-Bit-Installer, Cache-Prüfungen direkt nach neuem winget-Katalog, Cache-Erkennungen mit Produktlinie, erzwungenen Bereitstellungen, Bereitstellungen „Bei Heartbeat“ und ihren wartenden Zielen, als „bereits installiert“ übersprungenen Zielen, veralteten Programmen mit einem oder mehreren eigenen Paketen, winget-Zeitplänen mit/ohne eigene Pakete und zurückgesetzten Verläufen), Clients (PowerShell-Version, Sprachmodus, winget, Edition,
+  inventar.json        Scan-Fehler je Bereich, winget-Zuordnung (mit winget-Cache-Einträgen und solchen mit Upgrade-Schaltern bzw. eigenen Schritten bzw. Entfernen einer anderen Installationsart, Programmen, die auf einem Rechner doppelt installiert sind, vom Installer zurückgelassenen und beendeten Programmen, über den Hersteller zugeordneten Programmen, dem letzten Neuabgleich nach einem Update, Programmen mit 32- und 64-Bit-Fassung auf einem Rechner, abgelösten winget-IDs je Architektur, Cache-Einträgen mit 32-Bit-Installer, Cache-Prüfungen direkt nach neuem winget-Katalog, Cache-Erkennungen mit Produktlinie, erzwungenen Bereitstellungen, Bereitstellungen „Bei Heartbeat“ und ihren wartenden Zielen, unvollständigen (z. B. importierten) Zeitplänen, als „bereits installiert“ übersprungenen Zielen, veralteten Programmen mit einem oder mehreren eigenen Paketen, winget-Zeitplänen mit/ohne eigene Pakete und zurückgesetzten Verläufen), Clients (PowerShell-Version, Sprachmodus, winget, Edition,
                        ESU, Entra/MDM, Virtualisierung, Office Klick-und-Los, Secure Boot, SMB1 … – nur Anzahlen),
                        Gruppenrichtlinien-Verlauf und gpresult seit dem Start (Aufrufe, Fehler, Dauer, Auswertungsqualität),
                        Tools (je Typ, gpupdate-Zeilen ohne Antwort)

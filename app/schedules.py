@@ -102,7 +102,8 @@ def clean(data):
             if not db.val("SELECT 1 FROM packages WHERE id=?", (i,)):
                 raise ValueError(f"Paket #{i} existiert nicht.")
             pk.append(i)
-        if not pk:
+        if not pk and data.get("enabled", True):
+            # 2.68.21: a switched-off schedule may lack packages (import: the packages are not there yet)
             raise ValueError("Mindestens ein Paket auswählen.")
     w = {**DEFAULT_WINGET, **(data.get("winget") or {})}
     wg = {"mode": "specific" if w.get("mode") == "specific" else "all",
@@ -117,7 +118,8 @@ def clean(data):
     tg = data.get("targets") or {}
     comps = sorted(set(_int_list(tg.get("computers"), "Computer")))
     cols = sorted(set(_int_list(tg.get("collections"), "Sammlungen")))
-    if not comps and not cols:
+    if not comps and not cols and data.get("enabled", True):
+        # 2.68.21: a switched-off schedule may lack targets (import: none of the targets exists here)
         raise ValueError("Mindestens ein Ziel (Computer oder Sammlung) auswählen.")
     trig = []
     for t in data.get("triggers") or []:
@@ -623,7 +625,7 @@ def _fire(s, cids=None, reason="Zeitplan", user=None, force=False):
         return _fire_winget(s, cids, reason, user)
     from . import deploy
     targets = members(s) if cids is None else (set(cids) & members(s))
-    if not targets:
+    if not targets or not s.get("packages"):  # 2.68.21: imported without packages/targets - nothing to do
         return {"deployment_id": None, "count": 0}
     hist = {r["computer_id"]: r for r in db.q("SELECT * FROM schedule_targets WHERE schedule_id=?", (s["id"],))}
     o = s["options"]

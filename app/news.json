@@ -2,6 +2,18 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.68.21",
+   "date": "2026-12-25",
+   "items": [
+    {
+     "kind": "new",
+     "audience": "admin",
+     "de": "Zeitpläne lassen sich jetzt exportieren und in einer anderen Installation importieren. Importierte Zeitpläne sind zunächst ausgeschaltet; fehlende Pakete oder Ziele werden angezeigt und lassen sich direkt korrigieren.",
+     "en": "Schedules can now be exported and imported into another installation. Imported schedules are switched off at first; missing packages or targets are shown and can be fixed directly."
+    }
+   ]
+  },
+  {
    "version": "2.68.20",
    "date": "2026-12-23",
    "items": [

@@ -2,6 +2,13 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.68.21 (25.12.2026)
+- **Schedules - export and import** (configuration file `*.pkconfig.json`, like tools, scanners, scan profiles and collections): Zeitpläne → Exportieren / Importieren. Packages are matched by name (tenant of the file, then the schedule's tenant, then central, only if unambiguous), target collections and computers like scan profiles, tenants by name. Triggers, options, winget settings and time window come along
+- **Imported schedules are switched off** until checked. Missing packages, collections and computers are listed in the check with a warning sign; after the import "Jetzt korrigieren …" opens the schedule. A switched-off schedule may now lack packages or targets (switching it on still needs both); such a schedule runs nothing
+- **Diagnostic package:** switched-off schedules without package or target
+- Help (de/en)
+- **Self-test:** export, check, import as a copy with everything matched, import with missing references, nothing runs while incomplete, switching on needs package and target
+
 ## pocketknife-2.68.20 (23.12.2026)
 - **Settings → Datenschutz - record of processing activities (Art. 30 GDPR):** for the data protection officer. POCKET KNIFE fills in itself which personal data it processes (by the functions switched on and the modules of the scan profiles), the retention periods from the settings, backups, connections to the outside and the technical and organisational measures. The admin adds controller, data protection officer, IT contact, purposes, legal basis, data subjects, recipients, third countries, works/staff council, further measures, notes and any number of own sections; pre-filled texts are suggestions. "Verzeichnis anzeigen" shows the document to print (only the document goes to the printer) or save as HTML. Entered texts are never translated by the language switch. Stored in the setting `privacy_record` (new module `privacy.py`, `GET/PUT /api/privacy`, main admins only, saving is logged)
 - **Diagnostic package:** which parts of the record are filled in and the number of own sections - never the contents
