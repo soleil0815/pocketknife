@@ -4401,7 +4401,7 @@ function importPackagesDlg(meta) {
 }
 
 // --- 2.57.0: export / import tools, custom scanners, scan profiles and collections (*.pkconfig.json) -----------
-const CFG_KIND = { scanners: 'Eigener Scanner', collections: 'Sammlung', profiles: 'Scanprofil', tools: 'Tool' };
+const CFG_KIND = { scanners: 'Eigener Scanner', collections: 'Sammlung', profiles: 'Scanprofil', tools: 'Tool', schedules: 'Zeitplan' };
 async function exportPickDlg(kinds) {
   const groups = [];
   if (kinds.includes('profiles') || kinds.includes('scanners')) {
@@ -4410,6 +4410,8 @@ async function exportPickDlg(kinds) {
     if (kinds.includes('scanners')) groups.push(['scanners', 'Eigene Scanner', meta.scanners.map((x) => [x.id, x.name, x.type_label])]);
   }
   if (kinds.includes('tools')) groups.push(['tools', 'Eigene Tools', (await toolsData()).tools.map((t) => [t.id, t.name, t.folder || ''])]);
+  // 2.68.21: schedules
+  if (kinds.includes('schedules')) groups.push(['schedules', 'Zeitpläne', (await GET('/api/schedules')).map((s) => [s.id, s.name, s.kind === 'winget' ? tr('winget-Updates') : tr('Pakete')])]);
   const chosen = {};
   const box = h('div');
   for (const [k, label, items] of groups) {
@@ -4425,6 +4427,7 @@ async function exportPickDlg(kinds) {
         btn('Keine', () => { chosen[k].clear(); draw(); }, { cls: 'small ghost' })), list) : h('p.muted', 'Keine vorhanden.'));
   }
   if (kinds.includes('profiles')) box.append(h('p.muted.small', tr('Eigene Scanner, die ein Profil verwendet, kommen automatisch mit. Ziel-Sammlungen und einzelne Computer werden in der anderen Installation über den Namen zugeordnet.')));
+  if (kinds.includes('schedules')) box.append(h('p.muted.small', tr('Pakete, Ziel-Sammlungen und einzelne Computer werden in der anderen Installation über den Namen zugeordnet – die Pakete selbst exportieren Sie unter Pakete → Exportieren. Importierte Zeitpläne sind zunächst ausgeschaltet.')));
   modal(tr('Exportieren'), box, [{ label: 'Abbrechen' }, { label: 'Exportieren …', cls: 'primary', onClick: async () => {
     const sel = Object.fromEntries(Object.entries(chosen).map(([k, v]) => [k, [...v]]));
     if (!Object.values(sel).some((v) => v.length)) { toast(tr('Nichts gewählt.'), 'err'); return false; }
@@ -4436,7 +4439,7 @@ async function exportConfig(sel) {
   const r = await run(() => POST('/api/config/export', sel));
   if (!r) return;
   const save = () => saveTextFile(r.filename, JSON.stringify(r.data, null, 1));
-  const n = ['scanners', 'collections', 'profiles', 'tools'].reduce((a, k) => a + (r.data[k] || []).length, 0);
+  const n = ['scanners', 'collections', 'profiles', 'tools', 'schedules'].reduce((a, k) => a + (r.data[k] || []).length, 0);
   if (!r.warnings.length && !r.extra.length) { save(); toast(fmtT('{0} Eintrag/Einträge exportiert', n), 'ok'); return; }
   modal(tr('Exportieren'), h('div',
     h('p', fmtT('{0} Eintrag/Einträge werden exportiert.', n)),
@@ -4454,7 +4457,7 @@ async function importConfigDlg(opt = {}) {
   const place = sel([['', '— oberste Ebene —'], ...cols.filter((x) => !x.builtin && x.editable !== false && x.type !== 'static').map((x) => [x.id, collPath(cols, x.id), true])],
     opt.parentId ? String(opt.parentId) : '');
   const placeRow = field('Sammlungen ablegen in', place, 'Wohin die Sammlungen aus der Datei kommen. Ordner mit gleichem Namen werden zusammengeführt.');
-  const out = h('div', h('p.muted', tr('Eine Datei *.pkconfig.json wählen (Tools, Scanprofile oder Sammlungen → Exportieren).')));
+  const out = h('div', h('p.muted', tr('Eine Datei *.pkconfig.json wählen (Tools, Scanprofile, Sammlungen oder Zeitpläne → Exportieren).')));
   let last = null, gen = 0, done = false;
   const STATUS = { new: ['ok', 'neu'], copy: ['info', 'als Kopie'], skip: ['', 'übersprungen'], error: ['err', 'Fehler'] };
   const showResult = (r, head) => {
@@ -4469,7 +4472,9 @@ async function importConfigDlg(opt = {}) {
             h('td.wrap.raw', x.status === 'copy' ? `${x.name} → ${x.new_name}` : x.name),
             h('td', h('span.badge', { class: STATUS[x.status][0] }, tr(STATUS[x.status][1]))),
             h('td.wrap', [x.message, ...(x.warnings || [])].filter(Boolean).map((w) => h('div.raw', w)),
-              ['new', 'copy'].includes(x.status) ? (x.missing || []).map((m) => h('div', { style: { display: 'flex', gap: '4px', alignItems: 'flex-start' } }, wmark([m]), h('span.raw', m))) : null))))))));
+              ['new', 'copy'].includes(x.status) ? (x.missing || []).map((m) => h('div', { style: { display: 'flex', gap: '4px', alignItems: 'flex-start' } }, wmark([m]), h('span.raw', m))) : null,
+              // 2.68.21: imported schedule - open it right away to fix targets/packages and switch it on
+              x.kind === 'schedules' && x.id ? btn(x.fix ? 'Jetzt korrigieren …' : 'Öffnen …', () => { go('#/schedules'); scheduleDlg(x.id); }, { cls: x.fix ? 'small primary' : 'small', icon: 'edit' }) : null))))))));
   };
   async function check() {
     if (!data || done) return;
@@ -5033,6 +5038,9 @@ async function viewSchedules() {
       { label: 'Pakete verteilen …', icon: 'box', onClick: () => scheduleDlg(null, { kind: 'packages' }) },
       { label: 'winget-Updates …', icon: 'refresh', onClick: () => scheduleDlg(null, { kind: 'winget' }) }]); }, { icon: 'plus', cls: 'primary' }) : null);
   const rows = await GET('/api/schedules');
+  if (!isOU()) $('#topbar .row').prepend(  // 2.68.21: export / import like tools and scan profiles
+    btn('Exportieren …', () => exportPickDlg(['schedules']), { icon: 'download', title: 'Zeitpläne als Datei speichern – z. B. für eine andere POCKET-KNIFE-Installation' }),
+    btn('Importieren …', () => importConfigDlg(), { icon: 'up', title: 'Zeitpläne, Tools, Scanprofile oder Sammlungen aus einer Export-Datei übernehmen' }));
   const t = table([
     { key: 'name', label: 'Name', render: (r) => h('span', h('a', { href: '#', onclick: (e) => { e.preventDefault(); scheduleDlg(r.id); } }, r.name),
       r.enabled ? null : h('span.badge', { style: { marginLeft: '6px' } }, 'deaktiviert'),

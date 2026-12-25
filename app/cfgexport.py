@@ -1,5 +1,6 @@
 """2.57.0: export and import tools, custom scanners, scan profiles and collections (file *.pkconfig.json) - e.g. into a
-second POCKET KNIFE installation, like packages (pkgexport.py).
+second POCKET KNIFE installation, like packages (pkgexport.py). 2.68.21: also schedules - packages by name (and tenant),
+targets like profiles; imported schedules are switched off until checked.
 
 The file contains no IDs of this installation. References are matched by name on import:
 - collections ("ist Mitglied von", targets of scan profiles) by name and path of the parent collections,
@@ -15,12 +16,13 @@ import json
 
 from fastapi import HTTPException
 
-from . import collections_, config, db, profiles, scanners, tools, util
+from . import collections_, config, db, profiles, scanners, schedules, tools, util
 
 FORMAT = "pocketknife-config"
 FORMAT_VERSION = 1
-KINDS = ("scanners", "collections", "profiles", "tools")  # import order: what others reference comes first
-LABELS = {"scanners": "Eigener Scanner", "collections": "Sammlung", "profiles": "Scanprofil", "tools": "Tool"}
+KINDS = ("scanners", "collections", "profiles", "tools", "schedules")  # import order: what others reference comes first
+LABELS = {"scanners": "Eigener Scanner", "collections": "Sammlung", "profiles": "Scanprofil", "tools": "Tool",
+          "schedules": "Zeitplan"}
 MAX_ITEMS = 2000
 TOOL_FIELDS = ("name", "folder", "type", "script", "run_as", "confirm", "description", "repo_path", "scan_after",
                "timeout_s", "success_codes")
@@ -159,6 +161,34 @@ def export(sel):
         e["scan_profile"] = db.val("SELECT name FROM scan_profiles WHERE id=?", (t["scan_profile_id"],)) if t.get("scan_profile_id") else None
         out_tools.append(e)
 
+    # 2.68.21: schedules - packages by name and tenant (exported separately under Pakete), targets like profiles
+    out_sched = []
+    tnames = {r["id"]: r["name"] for r in db.q("SELECT id, name FROM tenants")}
+    for sid in want["schedules"]:
+        s = schedules.get(sid)
+        if not s:
+            continue
+        pk = []
+        for p in s.get("packages") or []:
+            row = db.q1("SELECT name, tenant_id FROM packages WHERE id=?", (p,))
+            if row:
+                pk.append({"name": row["name"], "tenant": tnames.get(row["tenant_id"])})
+            else:
+                warnings.append(f"„{s['name']}“: Paket #{p} gibt es nicht mehr – fehlt beim Import.")
+        tg = s.get("targets") or {}
+        out_sched.append({"key": f"z{sid}", "name": s["name"], "description": s.get("description") or "", "kind": s["kind"],
+                          "enabled": bool(s.get("enabled")), "tenant": tnames.get(s.get("tenant_id")),
+                          "triggers": [{k: v for k, v in t.items() if k != "id"} for t in s.get("triggers") or []],
+                          "packages": pk, "options": s.get("options") or {}, "winget": s.get("winget") or {},
+                          "window": s.get("window") or {},
+                          "targets": [{"key": f"c{c}"} if c in in_file else _coll_ref(c) for c in tg.get("collections") or []],
+                          "computers": [r["name"] for r in db.q(
+                              f"SELECT name FROM computers WHERE id IN ({','.join('?' * len(tg.get('computers') or []))}) ORDER BY name",
+                              tuple(tg.get("computers") or []))] if tg.get("computers") else []})
+        if pk:
+            warnings.append(f"„{s['name']}“: Pakete werden in der anderen Installation über den Namen zugeordnet – "
+                            "exportieren Sie sie bei Bedarf unter Pakete → Exportieren.")
+
     out_sc = []
     for sid in scanner_ids:
         sc = db.q1("SELECT * FROM custom_scanners WHERE id=?", (sid,))
@@ -170,19 +200,20 @@ def export(sel):
             ex = {}
         out_sc.append({"key": f"s{sid}", "name": sc["name"], "type": sc["type"], "target": sc["target"],
                        "extra": {k: ex.get(k) for k in SCANNER_EXTRA if k in ex}, "enabled": bool(sc["enabled"])})
-    total = len(out_sc) + len(out_cols) + len(out_prof) + len(out_tools)
+    total = len(out_sc) + len(out_cols) + len(out_prof) + len(out_tools) + len(out_sched)
     if not total:
         raise HTTPException(400, "Nichts zu exportieren." + (" " + warnings[0] if warnings else ""))
     if total > MAX_ITEMS:
         raise HTTPException(400, f"Höchstens {MAX_ITEMS} Einträge auf einmal.")
     data = {"format": FORMAT, "format_version": FORMAT_VERSION, "app_version": config.VERSION, "exported_at": util.now(),
-            "scanners": out_sc, "collections": out_cols, "profiles": out_prof, "tools": out_tools}
+            "scanners": out_sc, "collections": out_cols, "profiles": out_prof, "tools": out_tools, "schedules": out_sched}
     return data, list(dict.fromkeys(warnings)), extra
 
 
 def filename(data):
     kinds = [k for k in KINDS if data.get(k)]
-    word = {"scanners": "scanner", "collections": "sammlungen", "profiles": "scanprofile", "tools": "tools"}
+    word = {"scanners": "scanner", "collections": "sammlungen", "profiles": "scanprofile", "tools": "tools",
+            "schedules": "zeitplaene"}
     part = word[kinds[0]] if len(kinds) == 1 else "konfiguration"
     return f"pocketknife-{part}-{util.now()[:10]}.pkconfig.json"
 
@@ -220,8 +251,8 @@ def _ref_name(ref):
 
 def _check(data):
     if not isinstance(data, dict) or data.get("format") != FORMAT:
-        raise HTTPException(400, "Das ist keine Export-Datei von POCKET KNIFE für Tools, Scanner, Scanprofile oder "
-                                 "Sammlungen (*.pkconfig.json).")
+        raise HTTPException(400, "Das ist keine Export-Datei von POCKET KNIFE für Tools, Scanner, Scanprofile, "
+                                 "Sammlungen oder Zeitpläne (*.pkconfig.json).")
     if int(data.get("format_version") or 0) > FORMAT_VERSION:
         raise HTTPException(400, "Die Datei stammt aus einer neueren Version von POCKET KNIFE – bitte erst aktualisieren.")
     keys, total = set(), 0
@@ -465,6 +496,70 @@ def run_import(user, data, conflict="skip", parent_id=None, dry_run=True):
                         res["id"] = tid
                 except (ValueError, TypeError, KeyError, AttributeError) as ex_:
                     res.update(status="error", message=str(ex_) or "ungültige Daten")
+
+            # --- 2.68.21: schedules - switched off until checked (they install software on their own)
+            ztaken = {r["name"].strip().lower(): r["id"] for r in db.q("SELECT id, name FROM schedules")}
+            tenants = {r["name"].strip().lower(): r["id"] for r in db.q("SELECT id, name FROM tenants")}
+            for ent in data.get("schedules") or []:
+                res = _res("schedules", ent)
+                results[ent["key"]] = res
+                low = res["name"].lower()
+                if low in ztaken:
+                    if conflict == "skip":
+                        res.update(status="skip", message="Gibt es schon – übersprungen.")
+                        continue
+                    res.update(status="copy", new_name=_unique(res["name"], ztaken))
+                try:
+                    tn = str(ent.get("tenant") or "").strip()
+                    tid = tenants.get(tn.lower()) if tn else None
+                    if tn and not tid:
+                        res["warnings"].append(f"Mandant „{tn}“ gibt es hier nicht – der Zeitplan wird zentral angelegt.")
+                    pk = []
+                    for p in ent.get("packages") or []:
+                        p = p if isinstance(p, dict) else {"name": str(p)}
+                        pid, why = _find_package(p, tid)
+                        if pid:
+                            pk.append(pid)
+                        else:
+                            res["missing"].append(f"Paket „{p.get('name') or '?'}“ {why} – erst das Paket importieren")
+                    targets = []
+                    for t in ent.get("targets") or []:
+                        t = t if isinstance(t, dict) else {}
+                        if t.get("key"):
+                            if t["key"] in new_col:
+                                targets.append(new_col[t["key"]])
+                            else:
+                                res["missing"].append("Ziel-Sammlung aus der Datei (nicht importierbar)")
+                            continue
+                        cid, why = _find_coll(t)
+                        if cid is None:
+                            res["missing"].append(f"Ziel-Sammlung „{_ref_name(t)}“ {why} – nicht als Ziel übernommen")
+                        else:
+                            targets.append(cid)
+                    cmp = [comps[str(n).strip().lower()] for n in ent.get("computers") or [] if str(n).strip().lower() in comps]
+                    if len(cmp) < len(ent.get("computers") or []):
+                        res["missing"].append(f"{len(ent['computers']) - len(cmp)} einzeln gewählte(r) Computer gibt es hier nicht")
+                    d = {"name": res["new_name"], "description": ent.get("description") or "", "kind": ent.get("kind"),
+                         "enabled": False, "tenant_id": tid,
+                         "triggers": [t for t in ent.get("triggers") or [] if isinstance(t, dict)],
+                         "targets": {"computers": cmp, "collections": targets}, "packages": pk,
+                         "options": ent.get("options") if isinstance(ent.get("options"), dict) else {},
+                         "winget": ent.get("winget") if isinstance(ent.get("winget"), dict) else {},
+                         "window": ent.get("window") if isinstance(ent.get("window"), dict) else {}}
+                    zid = schedules.save(None, d, user["username"] if isinstance(user, dict) else None)
+                    ztaken[res["new_name"].lower()] = zid
+                    gaps = []
+                    if not cmp and not targets:
+                        gaps.append("kein Ziel")
+                    if d["kind"] == "packages" and not pk:
+                        gaps.append("kein Paket")
+                    res["fix"] = bool(gaps or res["missing"])
+                    res["warnings"].append("Ausgeschaltet angelegt" + (f" ({', '.join(gaps)})" if gaps else "") +
+                                           " – Ziele, Pakete und Auslöser prüfen, dann einschalten.")
+                    if not dry_run:
+                        res["id"] = zid
+                except (ValueError, TypeError, KeyError, AttributeError) as ex_:
+                    res.update(status="error", message=str(ex_) or "ungültige Daten")
             if dry_run:
                 raise _DryRun()
     except _DryRun:
@@ -478,6 +573,27 @@ def run_import(user, data, conflict="skip", parent_id=None, dry_run=True):
     return {"items": items, "dry_run": dry_run,
             "count": {s: sum(1 for x in items if x["status"] == s) for s in ("new", "copy", "skip", "error")},
             "missing": sum(len(x["missing"]) for x in items if x["status"] in ("new", "copy"))}
+
+
+def _find_package(ref, tenant_id=None):
+    """(id, None) or (None, reason): by name - in the tenant of the file, then the schedule's tenant, then central,
+    then any - only if unambiguous."""
+    name = str(ref.get("name") or "").strip()
+    if not name:
+        return None, "ohne Namen"
+    rows = db.q("SELECT p.id, p.tenant_id, t.name tname FROM packages p LEFT JOIN tenants t ON t.id = p.tenant_id "
+                "WHERE p.name=? COLLATE NOCASE", (name,))
+    if not rows:
+        return None, "gibt es hier nicht"
+    tn = str(ref.get("tenant") or "").strip().lower()
+    for pick in ([r for r in rows if tn and (r["tname"] or "").strip().lower() == tn],
+                 [r for r in rows if tenant_id and r["tenant_id"] == tenant_id],
+                 [r for r in rows if not r["tenant_id"]], rows):
+        if len(pick) == 1:
+            return pick[0]["id"], None
+        if len(pick) > 1:
+            return None, "gibt es hier mehrfach (nicht eindeutig)"
+    return None, "gibt es hier nicht"
 
 
 def _res(kind, e):

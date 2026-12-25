@@ -14780,6 +14780,51 @@ def _():
     css = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "app.css"), encoding="utf-8").read()
     assert "body.pv-printing > *:not(.pv-print)" in css, "only the document is printed"
 
+@test("2.68.21 schedules in the configuration export/import: packages by name, targets like profiles, imported switched off, missing references listed and openable to fix, incomplete only while switched off")
+def _():
+    from app import cfgexport, db, schedules, tools
+    tools.init()  # its table (the import also looks at tools)
+    pid = db.ex("INSERT INTO packages(name, steps) VALUES('ZP-Office-Download', '{}')")
+    cid = db.ex("INSERT INTO computers(name) VALUES('ZP-SRV01')")
+    col = db.ex("INSERT INTO collections(name, type, match, filters) VALUES('ZP-Server', 'static', 'all', '{}')")
+    sid = schedules.save(None, {"name": "Office Updates holen", "kind": "packages", "packages": [pid], "enabled": True,
+                                "targets": {"computers": [cid], "collections": [col]},
+                                "triggers": [{"type": "interval", "every": 6, "unit": "h"}]}, "admin")
+    data, warn, _x = cfgexport.export({"schedules": [sid]})
+    z = data["schedules"][0]
+    assert z["packages"] == [{"name": "ZP-Office-Download", "tenant": None}] and z["computers"] == ["ZP-SRV01"]
+    assert z["targets"][0]["name"] == "ZP-Server" and "id" not in json.dumps(z["triggers"]) and any("Pakete" in w for w in warn)
+    assert cfgexport.filename(data).startswith("pocketknife-zeitplaene-")
+    user = {"username": "admin"}
+    # check first (nothing saved), then import as a copy: switched off, everything matched
+    n0 = db.val("SELECT COUNT(*) FROM schedules")
+    r = cfgexport.run_import(user, data, conflict="copy", dry_run=True)
+    assert r["items"][0]["status"] == "copy" and db.val("SELECT COUNT(*) FROM schedules") == n0
+    r = cfgexport.run_import(user, data, conflict="copy", dry_run=False)
+    it = r["items"][0]
+    assert it["status"] == "copy" and it["id"] and not it["missing"] and not it.get("fix"), it
+    s = schedules.get(it["id"])
+    assert not s["enabled"] and s["packages"] == [pid] and s["targets"] == {"computers": [cid], "collections": [col]}
+    assert any("Ausgeschaltet angelegt" in w for w in it["warnings"])
+    # another installation: package and targets unknown -> imported switched off, listed, flagged to fix
+    d2 = json.loads(json.dumps(data))
+    d2["schedules"][0].update(name="Fremd", packages=[{"name": "Gibt-es-nicht", "tenant": None}], computers=["PC-FEHLT"],
+                              targets=[{"name": "Fehlt", "path": []}])
+    r = cfgexport.run_import(user, d2, dry_run=False)
+    it = r["items"][0]
+    assert it["status"] == "new" and it["fix"] is True and len(it["missing"]) == 3, it
+    s = schedules.get(it["id"])
+    assert not s["enabled"] and s["packages"] == [] and s["targets"] == {"computers": [], "collections": []}
+    assert schedules.fire(s) == {"deployment_id": None, "count": 0}, "incomplete: nothing runs"
+    # switching it on needs a package and a target as before
+    try:
+        schedules.save(it["id"], {**s, "enabled": True})
+        raise AssertionError("switched on without package/target")
+    except ValueError:
+        pass
+    js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "app.js"), encoding="utf-8").read()
+    assert "exportPickDlg(['schedules'])" in js and "x.kind === 'schedules' && x.id ? btn(x.fix ? 'Jetzt korrigieren …'" in js
+
 
 
 def main():
