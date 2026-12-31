@@ -2,6 +2,18 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.68.22",
+   "date": "2026-12-31",
+   "items": [
+    {
+     "kind": "fixed",
+     "audience": "admin",
+     "de": "Doppelt installierte Programme (z. B. 7-Zip als EXE und MSI) werden jetzt nach jeder Installation aufgeräumt – über winget, den winget-Cache und eigene Pakete, auch wenn erst das Update den zweiten Eintrag erzeugt. Rechner, die schon beide haben, werden beim nächsten Update-Lauf bereinigt.",
+     "en": "Programs installed twice (e.g. 7-Zip as EXE and MSI) are now cleaned up after every installation – via winget, the winget cache and own packages, also when the update itself creates the second entry. Computers that already have both are cleaned up at the next update run."
+    }
+   ]
+  },
+  {
    "version": "2.68.21",
    "date": "2026-12-25",
    "items": [

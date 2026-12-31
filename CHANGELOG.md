@@ -2,6 +2,14 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.68.22 (31.12.2026)
+- **Installed twice - checked after every installation, on every path:** until now only a winget update cleaned up, and only if the inventory already showed the program twice beforehand. An update that itself switched the installer (7-Zip 26.06 as EXE -> 26.07 as MSI: "7-Zip 26.06 (x64)" + "7-Zip 26.07 (x64 edition)") left both. Now the client checks after every winget installation/update (also "no applicable update"), every winget cache installation and every own package install step with a detection: all visible uninstall entries matching the step's detection or the inventory names of the winget ID (`dedupe_family`), grouped by architecture; the newest stays (same version: the MSI), the older is removed silently, a remaining MSI is repaired, a remaining EXE installed again via winget
+- **Safety:** an older entry is only removed with the same major version or if the inventory maps it to this winget ID; never if it is mapped to another winget ID (runtime 8 next to 9, Python 3.13 next to 3.15); hidden components (SystemComponent, ParentKeyName) never count; too general patterns are ignored
+- **Existing duplicates:** the file body checks before its detection as well, and the winget cache runs its step when the program is installed twice although current - computers that already have both are cleaned up at the next update run
+- **Diagnostic package:** deployments in which an older second installation was removed
+- Help (de/en)
+- **Self-test:** family (patterns, own and foreign keys), every path contains the check, the reported 7-Zip case with a faked registry, single installation, runtime 8/9, other major version unknown, hidden component, older MSI with newer EXE, cache with existing duplicates, scripts parsed and CLM-safe
+
 ## pocketknife-2.68.21 (25.12.2026)
 - **Schedules - export and import** (configuration file `*.pkconfig.json`, like tools, scanners, scan profiles and collections): Zeitpläne → Exportieren / Importieren. Packages are matched by name (tenant of the file, then the schedule's tenant, then central, only if unambiguous), target collections and computers like scan profiles, tenants by name. Triggers, options, winget settings and time window come along
 - **Imported schedules are switched off** until checked. Missing packages, collections and computers are listed in the check with a warning sign; after the import "Jetzt korrigieren …" opens the schedule. A switched-off schedule may now lack packages or targets (switching it on still needs both); such a schedule runs nothing

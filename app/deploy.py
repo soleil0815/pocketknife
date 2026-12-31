@@ -519,11 +519,12 @@ if ($global:PKExit -eq -1978335189) {
     for arch in ("x64", "x86"):
         if act and ak.get(arch):
             body += x86_ps(ak[arch], argline, arch)
-    if act and p.get("dedupe_keys"):
-        dk = p["dedupe_keys"]
-        for arch, keys in (sorted(dk.items()) if isinstance(dk, dict) else [("", dk)]):  # list: before 2.68.6
-            if keys:
-                body += dedupe_ps(keys, argline + (f" --architecture {arch}" if arch == "x86" else ""))
+    if act:
+        # 2.68.22: after every winget installation/update - also when the update itself creates the second entry
+        # (before: only when the inventory already showed two; dedupe_keys of older snapshots are covered by this)
+        fam = dedupe_family(p["winget_id"])
+        re_line = re.sub(r"\s--architecture\s+\S+", "", re.sub(r"^upgrade ", "install ", argline)) + " --force"
+        body += "\nif ($null -ne $wg) {\n" + dedupe_any_ps(fam, re_line) + "}\n"
     return _winget_find() + body
 
 
@@ -552,6 +553,129 @@ if ($null -ne $wg) {{
   }} else {{ Write-Output {util.psq(label + ': die veraltete Installation ist nicht mehr vorhanden - bereits aktualisiert.')} }}
   $global:PKExit = $pkMainExit
 }}
+"""
+
+
+def dedupe_family(wid=None, patterns=()):
+    """2.68.22: what makes up "this program" on a computer - for the check after EVERY installation (winget, winget
+    cache, own packages), also when the update itself creates the second entry (7-Zip 26.06 as EXE, 26.07 as MSI:
+    "7-Zip 26.06 (x64)" + "7-Zip 26.07 (x64 edition)"). patterns: name patterns (the step's detection; for a winget ID
+    also the patterns of every name the inventory knows for it). own: uninstall keys known under this winget ID (may go
+    even with another major version). foreign: keys the inventory maps to ANOTHER winget ID (never removed - Python 3.13
+    next to 3.15, runtime 8 next to 9)."""
+    from . import wingetcache
+    pats, own = set(), set()
+    for p in patterns or ():
+        p = re.sub(r"\*+", "*", str(p or "").strip())
+        if p:
+            pats.add(p if "*" in p else p + "*")
+    if wid:
+        for r in db.q("SELECT name, version, product_code FROM software WHERE lower(winget_id)=lower(?) "
+                      "AND COALESCE(winget_sure, 1)=1 AND COALESCE(hive, '') != 'MSIX' AND name IS NOT NULL", (str(wid),)):
+            pats.add(wingetcache._detect_pattern(r["name"], r["version"]))
+            k = str(r["product_code"] or "").strip()
+            if _KEY_OK.fullmatch(k):
+                own.add(k)
+    # too general a pattern would catch other programs
+    pats = {p for p in pats if len(re.sub(r"[*?\s]", "", p)) >= 4}
+    foreign: set = set()
+    for p in sorted(pats)[:20]:
+        like = p.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_").replace("*", "%").replace("?", "_")
+        for r in db.q("SELECT DISTINCT product_code FROM software WHERE name LIKE ? ESCAPE '\\' AND winget_id IS NOT NULL "
+                      "AND winget_id != '' AND COALESCE(winget_sure, 1)=1 AND lower(winget_id) != lower(?)",
+                      (like, str(wid or ""))):
+            k = str(r["product_code"] or "").strip()
+            if _KEY_OK.fullmatch(k) and k not in own:
+                foreign.add(k)
+    return {"patterns": sorted(pats)[:20], "own": sorted(own)[:200], "foreign": sorted(foreign)[:400]}
+
+
+def dedupe_any_ps(fam, reinstall=""):
+    """2.68.22: after an installation - is the program now installed twice (two visible uninstall entries matching the
+    patterns, same architecture by name)? The newest stays (same version: the MSI); an older one is removed silently
+    when it has the same major version or its key belongs to this winget ID, never when the inventory maps it to
+    another winget ID. Shared folder: a remaining MSI is repaired, a remaining EXE is installed once more by winget
+    (reinstall: the winget install line; a 32-bit one gets its architecture) or, without winget, a hint. The result of
+    the installation stays."""
+    if not fam or not fam.get("patterns"):
+        return ""
+    rl = util.psq(reinstall or "")
+    return f"""
+# 2.68.22: installed twice now (e.g. the update came as MSI, the old one was an EXE)? Then only the newest stays.
+$pkDKeep = $global:PKExit
+$pkPats = @({', '.join(util.psq(p) for p in fam['patterns'])})
+$pkOwn = @({', '.join(util.psq(k) for k in fam.get('own') or [])})
+$pkForeign = @({', '.join(util.psq(k) for k in fam.get('foreign') or [])})
+$pkRoots = @('HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall', 'HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall')
+$pkAll = @()
+foreach ($pkR in $pkRoots) {{
+  foreach ($pkI in @(Get-ChildItem -LiteralPath $pkR -ErrorAction SilentlyContinue)) {{
+    $pkV = Get-ItemProperty -LiteralPath $pkI.PSPath -ErrorAction SilentlyContinue
+    if (-not $pkV -or -not $pkV.DisplayName -or ('' + $pkV.SystemComponent) -eq '1' -or $pkV.ParentKeyName) {{ continue }}
+    $pkHit = $false
+    foreach ($pkP in $pkPats) {{ if (('' + $pkV.DisplayName) -like $pkP) {{ $pkHit = $true; break }} }}
+    if (-not $pkHit) {{ continue }}
+    $pkN = ('' + $pkV.DisplayName).ToLower()
+    $pkA = ''
+    if ($pkN -match '\\bx86\\b|\\b32[- ]?bit\\b') {{ $pkA = 'x86' }} elseif ($pkN -match '\\b(x64|amd64|arm64)\\b|\\b64[- ]?bit\\b') {{ $pkA = 'x64' }}
+    $pkParts = @(); foreach ($pkX in (('' + $pkV.DisplayVersion) -split '[^0-9]+')) {{ if ($pkX -ne '') {{ $pkParts += [int64]$pkX }} }}
+    $pkAll += ,@($pkI.PSChildName, $pkI.PSPath, ('' + $pkV.DisplayName), ('' + $pkV.DisplayVersion), $pkA, $pkParts)
+  }}
+}}
+foreach ($pkArch in @('x64', 'x86', '')) {{
+  $pkSet = @($pkAll | Where-Object {{ $_[4] -eq $pkArch }})
+  if ($pkSet.Count -lt 2) {{ continue }}
+  # newest version first (part by part, without .NET types); same version: the MSI stays
+  $pkBest = $null
+  foreach ($pkF in $pkSet) {{
+    if ($null -eq $pkBest) {{ $pkBest = $pkF; continue }}
+    $pkNewer = $false; $pkSame = $true
+    $pkLen = $pkF[5].Count; if ($pkBest[5].Count -gt $pkLen) {{ $pkLen = $pkBest[5].Count }}
+    for ($pkJ = 0; $pkJ -lt $pkLen; $pkJ++) {{
+      $pkAa = 0; $pkBb = 0
+      if ($pkJ -lt $pkF[5].Count) {{ $pkAa = $pkF[5][$pkJ] }}; if ($pkJ -lt $pkBest[5].Count) {{ $pkBb = $pkBest[5][$pkJ] }}
+      if ($pkAa -gt $pkBb) {{ $pkNewer = $true; $pkSame = $false; break }}; if ($pkAa -lt $pkBb) {{ $pkSame = $false; break }}
+    }}
+    if ($pkSame -and $pkF[0] -match '^[{{][0-9A-Fa-f-]{{36}}[}}]$' -and $pkBest[0] -notmatch '^[{{][0-9A-Fa-f-]{{36}}[}}]$') {{ $pkNewer = $true }}
+    if ($pkNewer) {{ $pkBest = $pkF }}
+  }}
+  $pkMaj = $null; if ($pkBest[5].Count -gt 0) {{ $pkMaj = $pkBest[5][0] }}
+  $pkGone = 0
+  foreach ($pkF in $pkSet) {{
+    if ($pkF[1] -eq $pkBest[1]) {{ continue }}
+    if ($pkForeign -contains $pkF[0]) {{ continue }}
+    $pkFMaj = $null; if ($pkF[5].Count -gt 0) {{ $pkFMaj = $pkF[5][0] }}
+    if (-not ($pkOwn -contains $pkF[0]) -and $pkFMaj -ne $pkMaj) {{ continue }}
+    if ($pkGone -eq 0) {{ Write-Output ''; Write-Output ('Doppelt installiert - es bleibt: ' + $pkBest[2] + ' ' + $pkBest[3]) }}
+    $pkV = Get-ItemProperty -LiteralPath $pkF[1]
+    $pkUn = '' + $pkV.UninstallString; $pkLow = $pkUn.ToLower(); $pkCmd = ''
+    if ($pkF[0] -match '^[{{][0-9A-Fa-f-]{{36}}[}}]$') {{ $pkCmd = 'msiexec.exe /x ' + $pkF[0] + ' /qn /norestart' }}
+    elseif ($pkV.QuietUninstallString) {{ $pkCmd = '' + $pkV.QuietUninstallString }}
+    elseif ($pkLow -match 'unins[0-9][0-9][0-9][.]exe') {{ $pkCmd = $pkUn + ' /VERYSILENT /SUPPRESSMSGBOXES /NORESTART' }}
+    elseif ($pkLow -match '(uninstall.helper[.]exe|uninst(all)?[.]exe|uninstaller[.]exe)') {{ $pkCmd = $pkUn + ' /S' }}
+    if (-not $pkCmd) {{ Write-Output ('Bleibt installiert (kein stiller Deinstallationsbefehl): ' + $pkF[2]); continue }}
+    Write-Output ('Ältere Installation entfernen: ' + $pkF[2] + ' ' + $pkF[3])
+    Write-Output ('> ' + $pkCmd)
+    $pkPr = Start-Process -FilePath 'cmd.exe' -ArgumentList ('/c "' + $pkCmd + '"') -Wait -PassThru -WindowStyle Hidden
+    Write-Output ('Exitcode: ' + $pkPr.ExitCode)
+    for ($pkW = 0; $pkW -lt 60 -and (Test-Path -LiteralPath $pkF[1]); $pkW++) {{ Start-Sleep -Seconds 3 }}
+    if (-not (Test-Path -LiteralPath $pkF[1])) {{ $pkGone++ }}
+  }}
+  if ($pkGone -gt 0) {{
+    if ($pkBest[0] -match '^[{{][0-9A-Fa-f-]{{36}}[}}]$') {{
+      Write-Output 'Verbliebene MSI-Installation reparieren (gemeinsamer Ordner).'
+      $pkPr = Start-Process -FilePath 'msiexec.exe' -ArgumentList ('/fomus ' + $pkBest[0] + ' /qn /norestart') -Wait -PassThru -WindowStyle Hidden
+      Write-Output ('Exitcode: ' + $pkPr.ExitCode)
+    }} else {{
+      $pkLine = {rl}; if ($pkLine -and $pkArch -eq 'x86') {{ $pkLine = $pkLine + ' --architecture ' + $pkArch }}
+      if ($pkLine -and $null -ne $wg) {{
+        Write-Output 'Verbliebene Installation noch einmal über winget einspielen (gemeinsamer Ordner).'
+        PK-Run $wg $pkLine
+      }} else {{ Write-Output 'Hinweis: die verbliebene Installation teilte sich womöglich den Ordner - bitte einmal prüfen.' }}
+    }}
+  }}
+}}
+$global:PKExit = $pkDKeep
 """
 
 
@@ -708,8 +832,18 @@ def _custom_body(p):
     if xa:
         # 2.68.7: 32-bit first; "already installed" of the 64-bit one then returns its result
         return (x86_cache_ps(xa, it) + _detect(p).replace("$global:PKExit = 0; return", "$global:PKExit = $pkX86Exit; return")
-                + _custom_install(p, it, args) + X86_TAIL)
-    return _detect(p) + _custom_install(p, it, args)
+                + _custom_install(p, it, args) + X86_TAIL + _dedupe_tail(p))
+    # 2.68.22: before the detection as well - a computer that already has two installations is cleaned up even if
+    # the current version is there ("Bereits installiert" ends the body)
+    return _dedupe_tail(p) + _detect(p) + _custom_install(p, it, args) + _dedupe_tail(p)
+
+
+def _dedupe_tail(p):
+    """2.68.22: after an installation from a file (winget cache, own package): only the newest stays if the program is
+    now installed twice. Programs: by the step's detection and, from the winget cache, the winget ID."""
+    if p.get("install_type") not in ("exe", "msi") or not (p.get("dedupe") or {}).get("patterns"):
+        return ""
+    return "$wg = $null\n" + dedupe_any_ps(p["dedupe"])
 
 
 def _custom_install(p, it, args):
