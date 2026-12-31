@@ -13653,14 +13653,14 @@ def _():
         msi = "{23170F69-40C1-2702-2606-000001000000}"
         db.ex("INSERT INTO software(computer_id, name, version, product_code, winget_id, winget_sure) VALUES(?, '7-Zip 26.05 (x64)', '26.05', '7-Zip', 'Test.Dup2680', 1)", (cid,))
         assert deploy.duplicate_keys("Test.Dup2680") == {} and "dedupe_keys" not in deploy.adhoc_winget("Test.Dup2680")
-        assert "Doppelt installiert" not in deploy._winget_body(deploy.adhoc_winget("Test.Dup2680"))
+        assert "$pkKeys = @(" not in deploy._winget_body(deploy.adhoc_winget("Test.Dup2680"))  # 2.68.22: the general check is always there
         db.ex("INSERT INTO software(computer_id, name, version, product_code, winget_id, winget_sure) VALUES(?, '7-Zip 26.06 (x64 edition)', '26.06', ?, 'Test.Dup2680', 1)", (cid, msi))
         assert deploy.duplicate_keys("Test.Dup2680") == {"x64": sorted(["7-Zip", msi])}  # 2.68.6: per architecture
         p = deploy.adhoc_winget("Test.Dup2680")
         assert p["dedupe_keys"] == {"x64": sorted(["7-Zip", msi])} and "dedupe_keys" not in deploy.adhoc_winget("Test.Dup2680", "uninstall")
         body = deploy._winget_body(p)
         assert "Doppelt installiert" in body and "msiexec.exe /x" in body and "/fomus" in body and "--force" in body
-        assert "install --id Test.Dup2680" in body and "$global:PKExit = $pkKeep" in body
+        assert "install --id Test.Dup2680" in body and "$global:PKExit = $pkDKeep" in body  # 2.68.22: general check
         assert "[Math]" not in body and "-ErrorAction Stop" not in body.split("Doppelt installiert")[1]
         assert pslint.check(deploy.dedupe_ps(["7-Zip", msi], "upgrade --id X")) == []
         # also through the deployment: the snapshot keeps the keys, the step body contains the cleanup
@@ -13944,7 +13944,7 @@ def _():
         assert steps.clean_step({**ws, "winget_arch": "x86"})["winget_arch"] == "x86"
         assert steps.clean_step({**ws, "winget_arch": "x86; calc"})["winget_arch"] == "" and steps.clean_step(ws)["winget_arch"] == ""
         assert "--architecture x86" in steps.body_for(steps.clean_step({**ws, "winget_arch": "x86"}), {})
-        assert "--architecture" not in steps.body_for(steps.clean_step(ws), {})
+        assert "--architecture" not in steps.body_for(steps.clean_step(ws), {}).split("# 2.68.22: installed twice")[0]
         assert "--architecture" not in deploy._winget_body({**deploy.adhoc_winget(wid, "uninstall"), "winget_arch": "x86"})
         from app import wingetcache
         assert 'st["winget_arch"] != str(e["inst_arch"] or e["arch"] or "x64").lower()' in inspect.getsource(wingetcache.step_for)
@@ -14824,6 +14824,102 @@ def _():
         pass
     js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "app.js"), encoding="utf-8").read()
     assert "exportPickDlg(['schedules'])" in js and "x.kind === 'schedules' && x.id ? btn(x.fix ? 'Jetzt korrigieren …'" in js
+
+@test("2.68.22 installed twice after ANY installation (winget, winget cache, own package) - also when the update itself creates the second entry (7-Zip 26.06 EXE + 26.07 MSI): the newest stays; other programs (runtime 8 next to 9, Python 3.13 next to 3.15) are never touched")
+def _():
+    import re
+    from app import deploy, pslint, steps
+    made = []
+    try:
+        cid = db.ex("INSERT INTO computers(name, created_at) VALUES('PC-26822', ?)", (util.now(),))
+        made.append(cid)
+        ins = "INSERT INTO software(computer_id, name, version, product_code, winget_id, winget_sure) VALUES(?,?,?,?,?,1)"
+        db.ex(ins, (cid, "7-Zip 26.06 (x64)", "26.06", "7-Zip", "Test.Zip26822"))
+        db.ex(ins, (cid, "Microsoft Windows Desktop Runtime - 8.0.25 (x64)", "8.0.25", "{88888888-0000-0000-0000-000000000064}", "Test.Rt8.26822"))
+        db.ex(ins, (cid, "Microsoft Windows Desktop Runtime - 9.0.11 (x64)", "9.0.11", "{99999999-0000-0000-0000-000000000064}", "Test.Rt9.26822"))
+        fam = deploy.dedupe_family("Test.Zip26822")
+        assert fam["patterns"] == ["7-Zip * (x64)"] and fam["own"] == ["7-Zip"] and fam["foreign"] == [], fam
+        f9 = deploy.dedupe_family("Test.Rt9.26822")
+        assert "{88888888-0000-0000-0000-000000000064}" in f9["foreign"], "runtime 8 belongs to another winget ID"
+        assert deploy.dedupe_family(None, ["*"])["patterns"] == [] and deploy.dedupe_family(None, ["Ab*"])["patterns"] == [], "too general"
+        # every path has the check: winget update (even with only ONE entry known), winget cache / own package (file)
+        body = deploy._winget_body(deploy.adhoc_winget("Test.Zip26822"))
+        assert "# 2.68.22: installed twice" in body and "'7-Zip * (x64)'" in body and "$global:PKExit = $pkDKeep" in body
+        fst = steps.clean_step({"type": "install", "source": "file", "install_file": "7z.msi", "install_type": "msi",
+                                "detect_name": "7-Zip * (x64 edition)", "detect_version": "26.07", "conditions": {}})
+        fb = steps.body_for({**fst, "winget_id": "Test.Zip26822"}, {"name": "x"})
+        assert "# 2.68.22: installed twice" in fb and "'7-Zip * (x64 edition)'" in fb and "'7-Zip * (x64)'" in fb
+        assert "# 2.68.22: installed twice" not in steps.body_for(steps.clean_step({**fst, "detect_name": ""}), {"name": "x"})
+        assert fb.count("# 2.68.22: installed twice") == 2 and fb.index("# 2.68.22: installed twice") < fb.index("Bereits installiert"), \
+            "also before the detection: computers that already have both are cleaned up"
+        from app import wingetcache
+        assert wingetcache._twice([{"name": "7-Zip 26.06 (x64)", "version": "26.06"}, {"name": "7-Zip 26.07 (x64 edition)", "version": "26.07"}])
+        assert not wingetcache._twice([{"name": "Runtime 10.0.15 (x64)", "version": "10.0.15"}, {"name": "Runtime 10.0.16 (x86)", "version": "10.0.16"}])
+        assert "and not _twice(sw)" in __import__("inspect").getsource(wingetcache.step_for)
+        for sc in (body, fb):
+            part = sc.split("# 2.68.22: installed twice")[1]
+            assert pslint.check(part) == [] and "-ErrorAction Stop" not in part and "[pscustomobject]" not in part and not re.search(r"\$e\b", part)
+        pw = os.environ.get("PK_PWSH")
+        if pw and os.path.exists(pw):
+            import subprocess
+            import tempfile
+
+            def run(fam, entries, reinstall="install --id Test.Zip26822 --exact --force"):
+                mk = "; ".join(f"$global:Reg['{k}'] = [pscustomobject]@{{DisplayName='{n}'; DisplayVersion='{v}'; UninstallString='{u}'; "
+                               f"QuietUninstallString=''; SystemComponent='{sc}'; ParentKeyName=$null}}" for k, n, v, u, sc in entries)
+                mock = ("$global:Reg = [ordered]@{}; " + mk + "; "
+                        "function Get-ChildItem { param([string]$LiteralPath, $ErrorAction) if ($LiteralPath -like '*WOW6432Node*') { return }; "
+                        "foreach ($k in @($global:Reg.Keys)) { [pscustomobject]@{PSChildName=$k; PSPath=('REG\\' + $k)} } }; "
+                        "function Test-Path { param([string]$LiteralPath) return $global:Reg.Contains(($LiteralPath -split '\\\\')[-1]) }; "
+                        "function Get-ItemProperty { param([string]$LiteralPath, $ErrorAction) return $global:Reg[($LiteralPath -split '\\\\')[-1]] }; "
+                        "function Start-Process { param($FilePath, $ArgumentList, [switch]$Wait, [switch]$PassThru, $WindowStyle) "
+                        "Write-Output ('RUN ' + $ArgumentList); foreach ($k in @($global:Reg.Keys)) { if ($ArgumentList -like ('*/x ' + $k + ' *') -or "
+                        "($ArgumentList -like ('*' + $global:Reg[$k].UninstallString + '*') -and $ArgumentList -notlike '/fomus*')) { $global:Reg.Remove($k) } }; "
+                        "return [pscustomobject]@{ExitCode=0} }; function Start-Sleep { }; function PK-Run { Write-Output ('PKRUN ' + $args[1]) }; "
+                        "$wg = 'winget'; $global:PKExit = 0; ")
+                code = mock + deploy.dedupe_any_ps(fam, reinstall) + "; 'EXIT ' + $global:PKExit; 'LEFT ' + (@($global:Reg.Keys) -join ',')"
+                with tempfile.TemporaryDirectory() as td:
+                    fn = os.path.join(td, "d.ps1")
+                    with open(fn, "w", encoding="utf-8-sig") as fh:
+                        fh.write(code)
+                    r = subprocess.run([pw, "-NoProfile", "-NonInteractive", "-File", fn], capture_output=True, text=True, timeout=60)
+                return r.stdout + r.stderr
+            msi = "{23170F69-40C1-2702-2607-000001000000}"
+            zfam = {"patterns": ["7-Zip * (x64)", "7-Zip * (x64 edition)"], "own": ["7-Zip"], "foreign": []}
+            # the reported case: EXE 26.06 known, the update came as MSI 26.07 (new key, not in the inventory yet)
+            out = run(zfam, [("7-Zip", "7-Zip 26.06 (x64)", "26.06", "C:\\Program Files\\7-Zip\\Uninstall.exe", ""),
+                             (msi, "7-Zip 26.07 (x64 edition)", "26.07.00.0", "MsiExec.exe /I" + msi, "")])
+            assert "LEFT " + msi in out and "MSI-Installation reparieren" in out and "EXIT 0" in out, out
+            # only one installed: nothing happens
+            out = run(zfam, [(msi, "7-Zip 26.07 (x64 edition)", "26.07.00.0", "MsiExec.exe /I" + msi, "")])
+            assert "LEFT " + msi in out and "RUN" not in out, out
+            # runtime 9 updated, runtime 8 (another winget ID) stays - also by major version
+            rfam = {"patterns": ["Microsoft Windows Desktop Runtime - * (x64)"], "own": ["{99999999-0000-0000-0000-000000000064}"],
+                    "foreign": ["{88888888-0000-0000-0000-000000000064}"]}
+            rt = [("{88888888-0000-0000-0000-000000000064}", "Microsoft Windows Desktop Runtime - 8.0.25 (x64)", "8.0.25", "x", ""),
+                  ("{99999999-0000-0000-0000-000000000064}", "Microsoft Windows Desktop Runtime - 9.0.12 (x64)", "9.0.12", "y", "")]
+            out = run(rfam, rt)
+            assert "LEFT {88888888-0000-0000-0000-000000000064},{99999999-0000-0000-0000-000000000064}" in out and "RUN" not in out, out
+            out = run({**rfam, "foreign": []}, rt)
+            assert "RUN" not in out, "another major version with an unknown key is never removed"
+            # hidden components and the other architecture are not duplicates
+            out = run(zfam, [("7-Zip", "7-Zip 26.06 (x64)", "26.06", "C:\\Program Files\\7-Zip\\Uninstall.exe", "1"),
+                             (msi, "7-Zip 26.07 (x64 edition)", "26.07.00.0", "MsiExec.exe /I" + msi, "")])
+            assert "RUN" not in out, out
+            # the older one is the MSI: removed, the newer EXE is installed again via winget (shared folder)
+            out = run(zfam, [("7-Zip", "7-Zip 26.08 (x64)", "26.08", "C:\\Program Files\\7-Zip\\Uninstall.exe", ""),
+                             (msi, "7-Zip 26.07 (x64 edition)", "26.07.00.0", "MsiExec.exe /I" + msi, "")])
+            assert "LEFT 7-Zip" in out and "PKRUN install --id Test.Zip26822 --exact --force" in out, out
+            chk = ("$e = $null; $null = [System.Management.Automation.Language.Parser]::ParseInput($env:PKS, [ref]$null, [ref]$e); "
+                   "if ($e) { $e | ForEach-Object { $_.Message } } else { 'PARSE-OK' }")
+            for sc in (body, fb):
+                r = subprocess.run([pw, "-NoProfile", "-NonInteractive", "-Command", chk], capture_output=True, text=True, timeout=60,
+                                   env={**os.environ, "PKS": sc})
+                assert "PARSE-OK" in r.stdout, r.stdout + r.stderr
+    finally:
+        for x in made:
+            db.ex("DELETE FROM software WHERE computer_id=?", (x,))
+            db.ex("DELETE FROM computers WHERE id=?", (x,))
 
 
 

@@ -933,6 +933,9 @@ def body_for(st, pkg):
                   "detect_name": "" if force else st.get("detect_name"),
                   "version": st.get("detect_version") or pkg.get("version") or "",
                   "wait_main": bool(st.get("wait_main")), "x86_also": st.get("x86_also")}
+        if st.get("install_type") in ("exe", "msi") and (st.get("detect_name") or st.get("winget_id")):
+            # 2.68.22: afterwards only the newest installation stays (EXE -> MSI and the like)
+            legacy["dedupe"] = deploy.dedupe_family(st.get("winget_id"), [st.get("detect_name")])
         return deploy._custom_body(legacy)
     if t == "command":
         return _write_file("pk_command.cmd", "@echo off\r\n" + st["command"].replace("\r\n", "\n").replace("\n", "\r\n") + "\r\n", "OEM") + \

@@ -1435,6 +1435,15 @@ def _arch_ok(c, sw_rows, arch):
     return True
 
 
+def _twice(sw_rows):
+    """2.68.22: two entries of this program with the same architecture (by name) on the computer."""
+    from . import deploy
+    seen: dict = {}
+    for r in sw_rows:
+        seen.setdefault(deploy.name_arch(r.get("name")) or "", set()).add((r.get("name"), r.get("version")))
+    return any(len(v) > 1 for v in seen.values())
+
+
 def _newer(e, sw_rows):
     """Is the version in the cache newer than the installed one? (otherwise nothing to do – no idle runs)
     2.68.8: with "(x86)"/"(x64)" in the names only the installations of the cache's architecture count here
@@ -1556,8 +1565,10 @@ def step_for(st, c, pkg=None):
         return None  # "Aktualisieren" does not install anything new (like winget upgrade) – not installed: winget decides
     if not os_ok(c or {}, e["min_os"]) or not _arch_ok(c or {}, sw, e["inst_arch"] or e["arch"] or "x64"):
         return None
-    if sw and not _newer(e, sw) and not (pkg or {}).get("force"):
+    if sw and not _newer(e, sw) and not (pkg or {}).get("force") and not _twice(sw):
         return None  # installed version is not older – never downgrade (winget decides, or "Übersprungen")
+    # 2.68.22: installed twice although current (e.g. EXE 26.06 + MSI 26.07): the step runs to clean up - its
+    # detection then says "Bereits installiert", the check before it removes the older installation
     # 2.68.16: "Erzwingen" by hand - the cache version is installed again even if it is installed already
     try:
         row, cpkg = package_for(e)
@@ -1574,7 +1585,8 @@ def step_for(st, c, pkg=None):
     return {**base, "arguments": args, "id": st.get("id"), "enabled": True, "on_error": st.get("on_error", "stop"),
             "conditions": st.get("conditions") or base.get("conditions"), "run_as": st.get("run_as") or "inherit",
             "timeout_min": st.get("timeout_min") or 0,
-            "title": f"{steps.step_title(st)} – aus dem winget-Cache ({e['version']})"}
+            "title": f"{steps.step_title(st)} – aus dem winget-Cache ({e['version']})",
+            "winget_id": e["winget_id"]}  # 2.68.22: for the check "installed twice" after the installation
 
 
 def package_for(e):

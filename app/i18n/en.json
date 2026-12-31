@@ -7217,5 +7217,6 @@
  "Pakete, Ziel-Sammlungen und einzelne Computer werden in der anderen Installation über den Namen zugeordnet – die Pakete selbst exportieren Sie unter Pakete → Exportieren. Importierte Zeitpläne sind zunächst ausgeschaltet.": "Packages, target collections and individual computers are matched by name in the other installation – export the packages themselves under Packages → Export. Imported schedules are switched off at first.",
  "Zeitpläne als Datei speichern – z. B. für eine andere POCKET-KNIFE-Installation": "Save schedules as a file – e.g. for another POCKET KNIFE installation",
  "Zeitpläne, Tools, Scanprofile oder Sammlungen aus einer Export-Datei übernehmen": "Take over schedules, tools, scan profiles or collections from an export file",
- "Öffnen …": "Open …"
+ "Öffnen …": "Open …",
+ "\nif ($null -ne $wg) {\n": null
 }
