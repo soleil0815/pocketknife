@@ -1414,6 +1414,7 @@ def sync_computers(user=None):
     try:
         for base in bases:
             found.extend(_search(c, base, flt, attrs))
+        objects = _container_objects(c)
     except Exception as e:
         db.set_setting("ad_last_sync", util.now())
         db.set_setting("ad_last_status", f"Fehler: {e}")
@@ -1421,15 +1422,16 @@ def sync_computers(user=None):
     finally:
         c.unbind()
     keep = []
-    disabled = set()  # disabled and not synced - but still in the AD, so not "disappeared"
+    disabled = {}  # GUID -> DN; disabled and not synced - but still in the AD, so not "disappeared"
     for e in found:
-        r = rule_for(e["dn"], rules)
+        dn = e["dn"]
+        r = rule_for(dn, rules)
         if not r or not r["include"]:
             continue
         if not sync_disabled and int(_attr(e, "userAccountControl", 0) or 0) & 2:
             g = _guid(e)
             if g:
-                disabled.add(g)
+                disabled[g] = dn
             continue
         keep.append(e)
     seen, added, updated, new_ids = set(), 0, 0, []
@@ -1453,6 +1455,9 @@ def sync_computers(user=None):
         if dis_ids:
             ph = ",".join("?" * len(dis_ids))
             db.ex(f"UPDATE computers SET ad_enabled=0, ad_present=1, ad_missing_since=NULL WHERE id IN ({ph})", dis_ids)
+            for r in known:  # 2.69.1: where they are now - otherwise their old OU would stay in the tree after a move
+                if r["ad_guid"] in disabled:
+                    db.ex("UPDATE computers SET dn=? WHERE id=?", (disabled[r["ad_guid"]], r["id"]))
         db.ex("UPDATE computers SET ad_missing_since=NULL WHERE ad_present=1 AND ad_missing_since IS NOT NULL")
         present = [r for r in known if r["present"]]
         # Count only those previously present - ones already marked missing would otherwise trigger the protection permanently
@@ -1482,7 +1487,7 @@ def sync_computers(user=None):
                 db.ex(f"DELETE FROM computers WHERE id IN ({','.join('?' * len(gone))})", gone)
                 removed = len(gone)
     try:
-        sync_ad_collections()
+        sync_ad_collections(objects)
     except Exception as e:  # collections must not make the sync fail
         pklog.warn("ad", f"AD-Sammlungen konnten nicht aktualisiert werden: {e}")
     if new_ids:
@@ -1501,6 +1506,18 @@ def sync_computers(user=None):
     pklog.info("ad", f"AD-Abgleich: {len(found)} Computer gefunden, {added} neu, {updated} aktualisiert, "
                      f"{len(missing)} nicht mehr im Abgleich.", user=user)
     return {"found": len(seen), "added": added, "updated": updated, "missing": len(missing)}
+
+
+def _container_objects(c):
+    """2.69.1: all OUs, containers and groups of the domain: {comparable DN: (DN, objectGUID)}. With it the collections follow
+    an OU or group that was moved or renamed. None if it cannot be read - then nothing counts as gone."""
+    try:
+        rows = _search(c, config.BASE_DN, "(|(objectClass=organizationalUnit)(objectClass=container)(objectClass=group))",
+                       ["objectGUID"])
+    except Exception as e:  # must not make the computer sync fail
+        pklog.warn("ad", f"OUs und Gruppen konnten nicht gelesen werden – verschobene OUs werden diesmal nicht erkannt: {e}")
+        return None
+    return {norm_dn(x["dn"]): (x["dn"], _guid(x)) for x in rows if x.get("dn")} or None
 
 
 def _referenced_collections():
@@ -1525,6 +1542,8 @@ def _referenced_collections():
         ids.update(collections_.referenced_ids())
     except Exception:
         pass
+    # 2.69.1: own collections below an OU contain only its computers - without the parent they would suddenly contain more
+    ids.update(r["parent_id"] for r in db.q("SELECT DISTINCT parent_id FROM collections WHERE builtin=0 AND parent_id IS NOT NULL"))
     return ids
 
 
@@ -1548,12 +1567,70 @@ def _ends(dn):
         {"type": "cond", "table": "computer", "column": "ou", "op": "ends", "value": "," + dn}]}
 
 
-def sync_ad_collections():
-    """Mirrors the OU structure (only containers with computers) and the computer groups as collections."""
+def _follow_moves(objects):
+    """2.69.1: an OU or group moved or renamed in the AD keeps its collection (recognised by the objectGUID) - schedules,
+    scan profiles, tenants and overview tiles that use it continue to apply to the same computers."""
+    from . import collections_
+    by_guid = {g: dn for dn, g in objects.values() if g}
+    rows = db.q("SELECT id, name, ad_dn, ad_guid, ad_kind FROM collections WHERE builtin=? AND ad_kind IN ('ou', 'group')", (AD_BUILTIN,))
+    for r in rows:
+        dn = by_guid.get(r["ad_guid"]) if r["ad_guid"] else None
+        if dn and norm_dn(dn) != norm_dn(r["ad_dn"]):
+            pklog.info("ad", f"AD-Abgleich: {dn_path(r['ad_dn'])} liegt jetzt unter {dn_path(dn)} – die Sammlung zieht mit um.")
+            r["moved"] = True
+            r["ad_dn"] = dn
+            db.ex("UPDATE collections SET ad_dn=? WHERE id=?", (dn, r["id"]))
+    for r in rows:  # not known yet, or deleted and created again under the same name at the same place
+        if not r.get("moved") and norm_dn(r["ad_dn"]) in objects:
+            guid = objects[norm_dn(r["ad_dn"])][1]
+            if guid and guid != r["ad_guid"]:
+                r["ad_guid"] = guid
+                db.ex("UPDATE collections SET ad_guid=? WHERE id=?", (guid, r["id"]))
+    first: dict = {}
+    for r in sorted(rows, key=lambda x: (not x.get("moved"), x["id"])):  # two for the same OU: the older one that moved stays
+        k = (r["ad_kind"], norm_dn(r["ad_dn"]))
+        if k in first:
+            collections_.replace_refs(r["id"], first[k])
+            db.ex("UPDATE collections SET parent_id=? WHERE parent_id=?", (first[k], r["id"]))
+            db.ex("DELETE FROM collections WHERE id=?", (r["id"],))
+        else:
+            first[k] = r["id"]
+
+
+def gone_info(cid):
+    """2.69.1: for a collection whose OU/group no longer exists in the AD: what still uses it and which one probably
+    replaces it (same name, preferably below the former parent). Only a suggestion - the admin decides."""
+    from . import collections_
+    c = db.q1("SELECT c.* FROM collections c JOIN collections p ON p.id=c.parent_id AND p.ad_kind='gone' WHERE c.id=?", (cid,))
+    if not c or c["ad_kind"] not in ("ou", "group"):
+        return None
+    used = collections_.used_by([cid]) + sorted(
+        f"Untergeordnete Sammlung „{r['name']}“" for r in db.q("SELECT name FROM collections WHERE parent_id=? AND builtin=0", (cid,)))
+    same = [r for r in db.q("SELECT c.id, c.name, c.ad_dn FROM collections c LEFT JOIN collections p ON p.id=c.parent_id "
+                            "WHERE c.ad_kind=? AND c.id != ? AND COALESCE(p.ad_kind, '') != 'gone'", (c["ad_kind"], cid))
+            if r["name"].lower() == c["name"].lower()]
+    near = [r for r in same if _is_under(r["ad_dn"], parent_dn(c["ad_dn"]))]
+    hit = near[0] if len(near) == 1 else same[0] if len(same) == 1 else None
+    return {"path": dn_path(c["ad_dn"]), "used": used, "suggest": hit["id"] if hit else None}
+
+
+def sync_ad_collections(objects=None):
+    """Mirrors the OU structure (only containers with computers) and the computer groups as collections.
+    objects: see _container_objects (None = unknown, e.g. when only the setting was changed: nothing moves or counts as gone)."""
     want_ou = bool(db.setting("ad_ou_collections"))
     want_grp = bool(db.setting("ad_group_collections"))
     keep = set()
     with db.tx():
+        if objects:
+            _follow_moves(objects)
+        # Used by schedules, scan profiles, tenants ...: kept even if the OU/group has no computers at the moment
+        used = _referenced_collections()
+        still: dict = {k: {} for k in ("ou", "group")}  # used and still in the AD: name and place are kept up to date as well
+        if objects:
+            for r in db.q("SELECT id, ad_dn, ad_kind FROM collections WHERE builtin=? AND ad_kind IN ('ou', 'group')", (AD_BUILTIN,)):
+                if r["id"] in used and norm_dn(r["ad_dn"]) in objects:
+                    still[r["ad_kind"]][norm_dn(r["ad_dn"])] = objects[norm_dn(r["ad_dn"])][0]
+        present: set = set()  # DNs seen with computers - certainly exist
         root = None
         if want_ou or want_grp:
             root = _ad_coll("root", config.BASE_DN, config.DOMAIN or dn_path(config.BASE_DN), None, "dynamic",
@@ -1561,14 +1638,15 @@ def sync_ad_collections():
             keep.add(root)
         if want_ou:
             base = norm_dn(config.BASE_DN)
-            containers = set()
-            for r in db.q("SELECT dn FROM computers WHERE dn IS NOT NULL AND dn != '' AND ad_present=1"):
-                p = parent_dn(r["dn"])
+            containers: dict = {}
+            for p in [parent_dn(r["dn"]) for r in db.q("SELECT dn FROM computers WHERE dn IS NOT NULL AND dn != '' AND ad_present=1")] \
+                    + list(still["ou"].values()):
                 while p and norm_dn(p) != base and _is_under(p, config.BASE_DN):
-                    containers.add(p)
+                    containers.setdefault(norm_dn(p), p)
                     p = parent_dn(p)
+            present.update(containers)
             ids = {base: root}
-            for dn in sorted(containers, key=lambda d: len(split_dn(d))):
+            for dn in sorted(containers.values(), key=lambda d: len(split_dn(d))):
                 par = ids.get(norm_dn(parent_dn(dn)), root)
                 ids[norm_dn(dn)] = _ad_coll("ou", dn, rdn_name(dn), par, "dynamic", _ends(dn), 0)
                 keep.add(ids[norm_dn(dn)])
@@ -1581,6 +1659,9 @@ def sync_ad_collections():
                             groups[norm_dn(g["dn"])] = g
                 except ValueError:
                     continue
+            for k, dn in still["group"].items():
+                groups.setdefault(k, {"name": rdn_name(dn), "dn": dn})
+            present.update(groups)
             if groups:
                 folder = _ad_coll("groups", "groups:" + config.BASE_DN, "Gruppen", root, "folder",
                                   {"type": "group", "match": "all", "items": []}, 99)
@@ -1589,9 +1670,20 @@ def sync_ad_collections():
                     flt = {"type": "group", "match": "all", "items": [
                         {"type": "cond", "table": "ad_groups", "column": "dn", "op": "equals", "value": g["dn"]}]}
                     keep.add(_ad_coll("group", g["dn"], g["name"], folder, "dynamic", flt, 0))
-        # AD collections used by schedules, scan profiles or tenants are kept (just empty then),
-        # so that their targets do not silently disappear when an OU/group is temporarily empty
-        used = _referenced_collections()
+        # 2.69.1: used, but the OU/group no longer exists in the AD: out of the structure into a folder of its own, where the
+        # admin sees what still uses it and can replace it - silently dropping the target would be worse
+        if objects and root:
+            gone = [r for r in db.q("SELECT id, ad_dn, ad_kind FROM collections WHERE builtin=? AND ad_kind IN ('ou', 'group')", (AD_BUILTIN,))
+                    if r["id"] in used and r["id"] not in keep and norm_dn(r["ad_dn"]) not in objects
+                    and norm_dn(r["ad_dn"]) not in present]
+            if gone:
+                folder = _ad_coll("gone", "gone:" + config.BASE_DN, "Nicht mehr im AD", root, "folder",
+                                  {"type": "group", "match": "all", "items": []}, 100)
+                keep.add(folder)
+                for r in gone:
+                    keep.add(r["id"])
+                    db.ex("UPDATE collections SET parent_id=?, sort=0 WHERE id=?", (folder, r["id"]))
+        # The rest of the used ones (e.g. structure switched off, objects unknown) stays where it is
         allc = {r["id"]: r["parent_id"] for r in db.q("SELECT id, parent_id FROM collections")}
         for cid in list(used):
             p = cid
@@ -1604,4 +1696,11 @@ def sync_ad_collections():
         for oid in old:
             db.ex("UPDATE collections SET parent_id=NULL WHERE parent_id=? AND builtin != ?", (oid, AD_BUILTIN))
             db.ex("DELETE FROM collections WHERE id=?", (oid,))
+        if objects:  # new ones get their objectGUID right away, so that the very next move is recognised
+            for r in db.q("SELECT id, ad_dn FROM collections WHERE builtin=? AND ad_kind IN ('ou', 'group') AND ad_guid IS NULL", (AD_BUILTIN,)):
+                if norm_dn(r["ad_dn"]) in objects:
+                    db.ex("UPDATE collections SET ad_guid=? WHERE id=?", (objects[norm_dn(r["ad_dn"])][1], r["id"]))
+    from . import access, collections_
+    collections_.invalidate()
+    access.flush()
     return len(keep)

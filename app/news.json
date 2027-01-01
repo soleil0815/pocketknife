@@ -2,6 +2,24 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.69.1",
+   "date": "2027-01-01",
+   "items": [
+    {
+     "kind": "fixed",
+     "audience": "admin",
+     "de": "Werden OUs oder Gruppen im Active Directory verschoben oder umbenannt, ziehen ihre Sammlungen beim Abgleich mit um, samt Zeitplänen, Scanprofilen und Mandanten. Die alten OUs bleiben nicht mehr im Baum stehen.",
+     "en": "If OUs or groups are moved or renamed in Active Directory, their collections move along at the sync, including schedules, scan profiles and tenants. The old OUs no longer stay in the tree."
+    },
+    {
+     "kind": "new",
+     "audience": "admin",
+     "de": "Ordner „Nicht mehr im AD“: alte OUs, die noch verwendet werden. Ein Klick zeigt wo, „Ersetzen durch …“ trägt überall die neue Sammlung ein.",
+     "en": "Folder “No longer in AD”: old OUs that are still used. A click shows where, “Replace with …” enters the new collection everywhere."
+    }
+   ]
+  },
+  {
    "version": "2.69.0",
    "date": "2027-01-01",
    "items": [

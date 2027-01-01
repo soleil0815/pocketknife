@@ -1570,6 +1570,11 @@ def api_collections(user=U):
                 r["count"] = len(set(collections_.member_ids(r["id"])) & mine)
             except Exception:
                 r["count"] = 0
+    if mine is None:  # 2.69.1: OU/group no longer in the AD, but still used: where, and what probably replaces it
+        gone = {r["id"] for r in rows if r.get("ad_kind") == "gone"}
+        for r in rows:
+            if r["parent_id"] in gone:
+                r["gone"] = ad.gone_info(r["id"])
     if mine is not None:
         vis = _visible_collections(user, rows, counts={r["id"]: r["count"] for r in rows})
         rows = [r for r in rows if r["id"] in vis]
@@ -1702,6 +1707,29 @@ def _descendants(cid):
             out.append(r["id"])
             todo.append(r["id"])
     return out
+
+
+@app.post("/api/collections/{cid}/replace")
+def api_collection_replace(cid: int, data: dict = Body(...), user=U):
+    """2.69.1: an OU/group that no longer exists in the AD: everything that uses its collection uses the target from now on."""
+    if access.scoped(user):
+        raise HTTPException(403)
+    col = db.q1("SELECT * FROM collections WHERE id=?", (cid,))
+    if not col or not ad.gone_info(cid):
+        _err("Diese Sammlung kann nicht ersetzt werden – es gibt ihre OU oder Gruppe im AD noch.")
+    dst = db.q1("SELECT * FROM collections WHERE id=?", (int(data.get("target") or 0),))
+    if not dst or dst["type"] == "folder" or dst["id"] == cid or ad.gone_info(dst["id"]):
+        _err("Bitte eine andere Sammlung auswählen.")
+    if dst["id"] in collections_.dependents(cid):
+        _err("Die ausgewählte Sammlung baut selbst auf der alten auf. Bitte eine andere auswählen.")
+    with db.tx():
+        collections_.replace_refs(cid, dst["id"])
+        db.ex("DELETE FROM collections WHERE id=?", (cid,))
+        db.ex("DELETE FROM collections WHERE ad_kind='gone' AND id NOT IN (SELECT parent_id FROM collections WHERE parent_id IS NOT NULL)")
+    collections_.invalidate()
+    access.flush()
+    pklog.info("ad", f"Sammlung „{col['name']}“ (nicht mehr im AD) überall ersetzt durch „{dst['name']}“.", user=user["username"])
+    return {"ok": True}
 
 
 @app.post("/api/collections/{cid}/move")

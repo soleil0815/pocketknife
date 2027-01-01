@@ -878,6 +878,79 @@ def usages():
     return out
 
 
+def replace_refs(old, new):
+    """2.69.1: everything that uses collection old uses new afterwards (every place usages() knows, plus child collections
+    and tiles on the overview). The caller provides the transaction; afterwards nothing refers to old any more."""
+    old, new = int(old), int(new)
+
+    def swap(ids):
+        return list(dict.fromkeys(type(x)(new) if str(x) == str(old) else x for x in ids))
+
+    def tree(node):  # filter tree: "ist Mitglied von"
+        if isinstance(node, list):
+            for it in node:
+                tree(it)
+        elif isinstance(node, dict):
+            if node.get("column") == "collection" and str(node.get("value") or "").strip() == str(old):
+                node["value"] = type(node["value"])(new)
+            tree(node.get("items"))
+
+    def conds(c):  # conditions of a package or step
+        for cc in (c.get("collections") or []) if isinstance(c, dict) else []:
+            if isinstance(cc, dict) and str(cc.get("id") or "").strip() == str(old):
+                cc["id"] = type(cc["id"])(new)
+
+    def param(d):
+        if isinstance(d, dict) and str(d.get("collection") or "") == str(old):
+            d["collection"] = type(d["collection"])(new)
+
+    def each(table, key, cols, change):
+        for r in db.q(f"SELECT {key} AS k, {', '.join(cols)} FROM {table}"):
+            for col in cols:
+                v = _jl(r[col], None)
+                if not v:
+                    continue
+                before = json.dumps(v, sort_keys=True)
+                v = change(col, v) or v
+                if json.dumps(v, sort_keys=True) != before:
+                    db.ex(f"UPDATE {table} SET {col}=? WHERE {key}=?", (json.dumps(v, ensure_ascii=False), r["k"]))
+
+    def report(_c, d):
+        tree(d.get("filter"))
+        param(d)
+
+    def steps(col, v):
+        if col == "conditions":
+            return conds(v)
+        for ph in v.values() if isinstance(v, dict) else []:
+            for x in ph or []:
+                if isinstance(x, dict):
+                    conds(x.get("conditions"))
+
+    def layout(_c, v):
+        for k in ("tiles", "hidden"):
+            if isinstance(v.get(k), list):
+                v[k] = list(dict.fromkeys(f"c:{new}" if x == f"c:{old}" else x for x in v[k]))
+
+    each("collections", "id", ["filters"], lambda _c, v: tree(v))
+    each("custom_reports", "id", ["definition"], report)
+    each("mail_reports", "id", ["reports"], lambda _c, v: [param((x or {}).get("params")) for x in v] and None)
+    each("mail_alerts", "key", ["params"], lambda _c, v: param(v))
+    each("schedules", "id", ["targets"],
+         lambda _c, v: {**v, "collections": swap(v["collections"])} if isinstance(v, dict) and v.get("collections") else None)
+    each("scan_profiles", "id", ["collections"], lambda _c, v: swap(v))
+    each("packages", "id", ["conditions", "steps"], steps)
+    each("tenants", "id", ["collection_ids"], lambda _c, v: swap(v))
+    db.ex("UPDATE tenants SET collection_id=? WHERE collection_id=?", (new, old))
+    db.ex("UPDATE kiosk_items SET collection_id=? WHERE collection_id=?", (new, old))
+    db.ex("UPDATE collections SET parent_id=? WHERE parent_id=? AND builtin=0", (new, old))
+    for r in db.q("SELECT username, value FROM user_prefs WHERE key='dashboard_layout'"):
+        v = _jl(r["value"], {})
+        if isinstance(v, dict) and f'"c:{old}"' in (r["value"] or ""):
+            layout(None, v)
+            db.ex("UPDATE user_prefs SET value=? WHERE username=? AND key='dashboard_layout'", (json.dumps(v), r["username"]))
+
+
 def referenced_ids():
     return {u[0] for u in usages()}
 
