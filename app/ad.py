@@ -1516,7 +1516,7 @@ def _container_objects(c):
     except Exception as e:  # must not make the computer sync fail
         pklog.warn("ad", f"OUs und Gruppen konnten nicht gelesen werden – verschobene OUs werden diesmal nicht erkannt: {e}")
         return None
-    return {norm_dn(e["dn"]): (e["dn"], _guid(e)) for e in rows if e.get("dn")} or None
+    return {norm_dn(x["dn"]): (x["dn"], _guid(x)) for x in rows if x.get("dn")} or None
 
 
 def _referenced_collections():
