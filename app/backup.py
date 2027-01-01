@@ -157,6 +157,22 @@ def download_copy(path):
     return tmp
 
 
+def computer_dns(name):
+    """2.69.1: [(objectGUID, DN)] of the computers in a backup - where they were in the AD at that time."""
+    p = path_of(name)
+    tmp = tempfile.mkdtemp(prefix="pk-backup-", dir=os.path.dirname(p))  # only readable by POCKET KNIFE (0700)
+    try:
+        with zipfile.ZipFile(p) as z:
+            f = z.extract("pocketknife.db", tmp)
+        c = sqlite3.connect(f)
+        try:
+            return c.execute("SELECT ad_guid, dn FROM computers WHERE COALESCE(ad_guid, '') != '' AND COALESCE(dn, '') != ''").fetchall()
+        finally:
+            c.close()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def delete(name, user=None):
     os.remove(path_of(name))
     pklog.info("system", f"Sicherung gelöscht: {name}", user=user)

@@ -3,19 +3,13 @@
  "versions": [
   {
    "version": "2.69.1",
-   "date": "2027-01-01",
+   "date": "2027-01-02",
    "items": [
     {
      "kind": "fixed",
      "audience": "admin",
-     "de": "Werden OUs oder Gruppen im Active Directory verschoben oder umbenannt, ziehen ihre Sammlungen beim Abgleich mit um, samt Zeitplänen, Scanprofilen und Mandanten. Die alten OUs bleiben nicht mehr im Baum stehen.",
-     "en": "If OUs or groups are moved or renamed in Active Directory, their collections move along at the sync, including schedules, scan profiles and tenants. The old OUs no longer stay in the tree."
-    },
-    {
-     "kind": "new",
-     "audience": "admin",
-     "de": "Ordner „Nicht mehr im AD“: alte OUs, die noch verwendet werden. Ein Klick zeigt wo, „Ersetzen durch …“ trägt überall die neue Sammlung ein.",
-     "en": "Folder “No longer in AD”: old OUs that are still used. A click shows where, “Replace with …” enters the new collection everywhere."
+     "de": "Der Sammlungsbaum zeigt genau die Struktur aus dem Active Directory: Verschobene oder umbenannte OUs und Gruppen ziehen beim Abgleich automatisch mit um, samt Zeitplänen, Scanprofilen und Mandanten. Was es im AD nicht mehr gibt, verschwindet.",
+     "en": "The collection tree shows exactly the structure from Active Directory: moved or renamed OUs and groups move along automatically at the sync, including schedules, scan profiles and tenants. What no longer exists in AD disappears."
     }
    ]
   },
