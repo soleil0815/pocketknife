@@ -611,6 +611,11 @@ def _stats(since, an):
         "marks": _warnmarks(since),
         # 2.60.0: tabs of the last opened computers - how many users use them (counts only)
         "recent_tabs": {"users": db.val("SELECT COUNT(*) FROM user_prefs WHERE key='recent_computers' AND value NOT IN ('', '[]')", (), 0)},
+        "ad_collections": {  # 2.69.1: OU/group collections - counts only
+            "ou": db.val("SELECT COUNT(*) FROM collections WHERE ad_kind='ou'", (), 0),
+            "group": db.val("SELECT COUNT(*) FROM collections WHERE ad_kind='group'", (), 0),
+            "without_guid": db.val("SELECT COUNT(*) FROM collections WHERE ad_kind IN ('ou', 'group') AND ad_guid IS NULL", (), 0),
+            "gone_but_used": db.val("SELECT COUNT(*) FROM collections c JOIN collections p ON p.id=c.parent_id AND p.ad_kind='gone'", (), 0)},
         "dashboard": __import__("app.dashboard", fromlist=["summary"]).summary(),  # 2.69.0: customised overviews (counts only)
         "labels": {"prints": db.val("SELECT COUNT(*) FROM logs WHERE ts >= ? AND message LIKE 'Etiketten gedruckt:%'", (since,), 0),
                    "central_footer": bool(db.setting("label_footer")),  # 2.58.1: only whether one is set, never the text
@@ -1110,6 +1115,7 @@ Dateien
                        gelbes Warnzeichen (wie viele Scanner/Tools/Scanprofile/Sammlungen/Pakete es tragen,
                        Gründe nach Art, Exporte/Importe von Tools, Scannern, Profilen, Sammlungen – nur Anzahlen),
                        zuletzt geöffnete Computer (wie viele Benutzer die Reiter nutzen),
+                       AD-Sammlungen (Anzahl OUs/Gruppen, ohne Kennung, nicht mehr im AD, aber verwendet – nur Anzahlen),
                        angepasste Übersicht (wie viele Benutzer, eigene Kacheln, ausgeblendete Einträge – nur Anzahlen),
                        Etikettendruck (Anzahl Druckaufträge im Zeitraum, ob eine zentrale Fußzeile gesetzt ist –
                        nicht ihr Text; Etikettengröße, Etikettendrucker je Typ und Anschluss, direkte Drucke und

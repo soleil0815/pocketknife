@@ -550,6 +550,7 @@ MIGRATIONS = [
     ("scan_history", "profile_id", "INTEGER"),
     ("collections", "ad_dn", "TEXT"),
     ("collections", "ad_kind", "TEXT"),
+    ("collections", "ad_guid", "TEXT"),  # 2.69.1: objectGUID of the OU/group - survives moving and renaming in the AD
     ("computers", "scan_allowed", "INTEGER DEFAULT 1"),
     ("scan_history", "profile_name", "TEXT"),
     ("software", "winget_sure", "INTEGER DEFAULT 1"),

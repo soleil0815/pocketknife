@@ -15004,6 +15004,145 @@ def _():
 
 
 
+@test("2.69.1 AD collections: moved/renamed OUs and groups keep their collection, gone ones only remain if used (own folder, replace everywhere)")
+def _():
+    from app import access, ad, collections_, config, diagnostics, main
+    base = config.BASE_DN
+    ids = lambda: {r["ad_dn"]: r for r in db.q("SELECT * FROM collections WHERE ad_kind IN ('ou', 'group')")}  # noqa: E731
+    saved = db.q("SELECT id, dn, ad_present FROM computers")
+    db.ex("UPDATE computers SET ad_present=0")
+    ws, hw = f"OU=T691-WS,{base}", f"OU=T691-Halle,OU=T691-WS,{base}"
+    lap, dd = f"OU=T691-Laptops,{ws}", f"OU=T691-Dresden,{ws}"
+    grp = f"CN=T691-Gruppe,{ws}"
+    a = db.ex("INSERT INTO computers(name, dn, ad_present) VALUES('T691-A', ?, 1)", (f"CN=T691-A,{hw}",))
+    b = db.ex("INSERT INTO computers(name, dn, ad_present) VALUES('T691-B', ?, 1)", (f"CN=T691-B,{lap}",))
+    grpjson = lambda dn: db.ex("INSERT INTO inventory_data(computer_id, category, json) VALUES(?, 'ad_groups', ?) ON CONFLICT(computer_id, category) "  # noqa: E731
+                               "DO UPDATE SET json=excluded.json", (a, json.dumps([{"name": ad.rdn_name(dn), "dn": dn}])))
+    grpjson(grp)
+    obj = lambda **k: {ad.norm_dn(dn): (dn, g) for g, dn in k.items()}  # noqa: E731
+    made = []
+    try:
+        ad.sync_ad_collections(obj(ws=ws, hw=hw, lap=lap, grp=grp))
+        old = ids()
+        assert old[hw]["ad_guid"] == "hw" and old[grp]["ad_guid"] == "grp", "GUID known after the first sync"
+        sch = db.ex("INSERT INTO schedules(name, targets) VALUES('T691-Plan', ?)", (json.dumps({"collections": [old[hw]["id"], old[grp]["id"]], "computers": []}),))
+        made.append(("schedules", sch))
+        # Halle moved below the new OU Dresden, group moved and renamed
+        hw2, grp2 = f"OU=T691-Halle,{dd}", f"CN=T691-Neu,{dd}"
+        db.ex("UPDATE computers SET dn=? WHERE id=?", (f"CN=T691-A,{hw2}", a))
+        grpjson(grp2)
+        ad.sync_ad_collections(obj(ws=ws, dd=dd, hw=hw2, lap=lap, grp=grp2))
+        now = ids()
+        assert hw not in now and now[hw2]["id"] == old[hw]["id"] and now[hw2]["parent_id"] == now[dd]["id"], now
+        assert grp not in now and now[grp2]["id"] == old[grp]["id"] and now[grp2]["name"] == "T691-Neu"
+        assert collections_.member_ids(old[hw]["id"], fresh=True) == [a] and collections_.member_ids(old[grp]["id"], fresh=True) == [a]
+        # Moved before the update: no GUID stored, old one (used) and new one side by side as in 2.69.0
+        db.ex("UPDATE collections SET ad_guid=NULL")
+        lid, lap2 = now[lap]["id"], f"OU=T691-Laptops,{dd}"
+        db.ex("UPDATE computers SET dn=? WHERE id=?", (f"CN=T691-B,{lap2}", b))
+        db.ex("UPDATE schedules SET targets=? WHERE id=?", (json.dumps({"collections": [lid], "computers": []}), sch))
+        new = db.ex("INSERT INTO collections(name, type, match, filters, builtin, ad_dn, ad_kind) VALUES('T691-Laptops', 'dynamic', 'all', '[]', 2, ?, 'ou')", (lap2,))
+        ad.sync_ad_collections(None)  # OUs unknown: nothing counts as gone
+        assert not db.val("SELECT COUNT(*) FROM collections WHERE ad_kind='gone'") and lap in ids()
+        full = obj(ws=ws, dd=dd, hw=hw2, lap=lap2, grp=grp2)
+        ad.sync_ad_collections(full)
+        now = ids()
+        fol = db.q1("SELECT * FROM collections WHERE ad_kind='gone'")
+        assert fol and now[lap]["parent_id"] == fol["id"] and now[lap2]["id"] == new and now[lap2]["parent_id"] == now[dd]["id"]
+        info = ad.gone_info(lid)
+        assert info["suggest"] == new and any("T691-Plan" in x for x in info["used"]) and ad.gone_info(new) is None, info
+        assert diagnostics and db.val("SELECT COUNT(*) FROM collections WHERE parent_id=?", (fol["id"],)) == 1
+        # every place usages() knows, plus overview tile
+        flt = json.dumps({"type": "group", "match": "all", "items": [{"type": "cond", "table": "computer", "column": "collection", "op": "in", "value": str(lid)}]})
+        cond = json.dumps({"collections": [{"id": lid, "op": "in"}]})
+        own = db.ex("INSERT INTO collections(name, type, match, filters) VALUES('T691-Eigene', 'dynamic', 'all', ?)", (flt,))
+        made += [("collections", own),
+                 ("custom_reports", db.ex("INSERT INTO custom_reports(name, definition) VALUES('T691', ?)", (json.dumps({"filter": json.loads(flt), "collection": lid}),))),
+                 ("mail_reports", db.ex("INSERT INTO mail_reports(name, reports) VALUES('T691', ?)", (json.dumps([{"key": "x", "params": {"collection": str(lid)}}]),))),
+                 ("scan_profiles", db.ex("INSERT INTO scan_profiles(name, collections) VALUES('T691', ?)", (json.dumps([lid, new]),))),
+                 ("packages", db.ex("INSERT INTO packages(name, conditions, steps) VALUES('T691', ?, ?)", (cond, json.dumps({"install": [{"conditions": json.loads(cond)}]})))),
+                 ("tenants", db.ex("INSERT INTO tenants(name, collection_id, collection_ids) VALUES('T691', ?, ?)", (lid, json.dumps([lid]))))]
+        db.ex("INSERT INTO kiosk_items(package_id, collection_id) VALUES(?,?)", (made[-2][1], lid))
+        db.ex("INSERT INTO user_prefs(username, key, value) VALUES('t691', 'dashboard_layout', ?)", (json.dumps({"tiles": [f"c:{lid}", "online"], "hidden": []}),))
+        adm = {"username": "admin", "role": "admin"}
+        kinds = {u[1] for u in collections_.usages() if u[0] == lid}
+        assert len(kinds) >= 8, kinds
+        must_fail(lambda: main.api_collection_replace(new, {"target": lid}, adm), contains="AD noch")
+        must_fail(lambda: main.api_collection_replace(lid, {"target": own}, adm), contains="baut selbst")
+        must_fail(lambda: main.api_collection_replace(lid, {"target": fol["id"]}, adm), contains="andere Sammlung")
+        row = next(r for r in main.api_collections(adm) if r["id"] == lid)
+        assert row["gone"]["suggest"] == new
+        main.api_collection_replace(lid, {"target": new}, adm)
+        assert not [u for u in collections_.usages() if u[0] == lid] and {u[1] for u in collections_.usages() if u[0] == new} == kinds
+        assert json.loads(db.val("SELECT collections FROM scan_profiles WHERE name='T691'")) == [new], "no duplicate"
+        assert json.loads(db.val("SELECT value FROM user_prefs WHERE username='t691'"))["tiles"][0] == f"c:{new}"
+        assert not db.val("SELECT COUNT(*) FROM collections WHERE id IN (?, ?)", (lid, fol["id"])), "old one and the empty folder are gone"
+        # still in the AD but without computers: stays in the structure while used, disappears when unused
+        db.ex("UPDATE computers SET dn=? WHERE id=?", (f"CN=T691-B,{hw2}", b))
+        ad.sync_ad_collections(full)
+        assert ids()[lap2]["parent_id"] == ids()[dd]["id"]
+        db.ex("DELETE FROM kiosk_items WHERE collection_id=?", (new,))
+        for t, i in made:
+            db.ex(f"DELETE FROM {t} WHERE id=?", (i,))
+        made = []
+        ad.sync_ad_collections(full)
+        assert lap2 not in ids() and not db.val("SELECT COUNT(*) FROM collections WHERE ad_kind='gone'")
+    finally:
+        for t, i in made:
+            db.ex(f"DELETE FROM {t} WHERE id=?", (i,))
+        db.ex("DELETE FROM user_prefs WHERE username='t691'")
+        db.ex("DELETE FROM kiosk_items WHERE package_id NOT IN (SELECT id FROM packages)")
+        db.ex("DELETE FROM computers WHERE name LIKE 'T691-%'")
+        db.ex("DELETE FROM collections WHERE ad_kind IS NOT NULL")
+        for r in saved:
+            db.ex("UPDATE computers SET ad_present=? WHERE id=?", (r["ad_present"], r["id"]))
+        collections_.invalidate()
+        access.flush()
+    js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "app.js"), encoding="utf-8").read()
+    assert "function replaceGoneDlg" in js and "goneBox(current, cols" in js
+
+
+@test("2.69.1 AD sync: reads OUs/groups with objectGUID, unreadable ones do not stop it, disabled computers keep their current path")
+def _():
+    import uuid
+    from app import ad, config
+    base, g, seen = config.BASE_DN, uuid.uuid4(), []
+    entry = lambda dn, gid, **at: {"dn": dn, "attributes": at, "raw_attributes": {"objectGUID": [gid.bytes_le]}}  # noqa: E731
+    cid = db.ex("INSERT INTO computers(name, dn, ad_guid, ad_present) VALUES('T691-AUS', ?, ?, 1)", (f"CN=T691-AUS,OU=Alt,{base}", str(g)))
+    others = db.q("SELECT id, ad_guid FROM computers WHERE id != ?", (cid,))
+    db.ex("UPDATE computers SET ad_guid=NULL WHERE id != ?", (cid,))
+    ou, old_set = uuid.uuid4(), db.setting("ad_sync_disabled")
+
+    class C:
+        def unbind(self):
+            pass
+    o = (ad.service_conn, ad._search, ad.container_rules, ad.sync_ad_collections)
+    fail = []
+
+    def search(_c, _b, flt, _a):
+        if "organizationalUnit" in flt:
+            if fail:
+                raise ad.ADError("kein Zugriff")
+            return [entry(f"OU=Neu,{base}", ou)]
+        return [entry(f"CN=T691-AUS,OU=Neu,{base}", g, cn="T691-AUS", userAccountControl=4098)]
+    ad.service_conn, ad._search, ad.sync_ad_collections = (lambda: C()), search, seen.append
+    ad.container_rules = lambda: [{"dn": base, "include": True}]
+    try:
+        db.set_setting("ad_sync_disabled", 0)
+        ad.sync_computers()
+        assert db.val("SELECT dn FROM computers WHERE id=?", (cid,)) == f"CN=T691-AUS,OU=Neu,{base}"
+        assert seen == [{ad.norm_dn(f"OU=Neu,{base}"): (f"OU=Neu,{base}", str(ou))}], seen
+        fail.append(1)
+        ad.sync_computers()
+        assert seen[-1] is None and str(db.setting("ad_last_status")).startswith("Erfolgreich")
+    finally:
+        ad.service_conn, ad._search, ad.container_rules, ad.sync_ad_collections = o
+        db.set_setting("ad_sync_disabled", old_set)
+        db.ex("DELETE FROM computers WHERE id=?", (cid,))
+        for r in others:
+            db.ex("UPDATE computers SET ad_guid=? WHERE id=?", (r["ad_guid"], r["id"]))
+
+
 def main():
     ok = 0
     for name, fn in RESULTS:

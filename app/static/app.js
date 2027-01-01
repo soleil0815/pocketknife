@@ -1596,7 +1596,8 @@ async function collections(reload = false) {
 const deCmp = (a, b) => String(a ?? '').localeCompare(String(b ?? ''), 'de', { numeric: true, sensitivity: 'base' });
 // Order per level: "Standard", then AD, then own folders/collections – each alphabetical
 const collRank = (c) => (c.builtin === 1 ? 0 : c.builtin === 2 || c.ad_kind ? 1 : 2);
-const collOrder = (a, b) => collRank(a) - collRank(b) || (a.type === 'folder' ? 0 : 1) - (b.type === 'folder' ? 0 : 1) || deCmp(a.name, b.name);
+const collGone = (c) => (c.ad_kind === 'gone' ? 1 : 0);  // 2.69.1: "Nicht mehr im AD" last on its level
+const collOrder = (a, b) => collRank(a) - collRank(b) || collGone(a) - collGone(b) || (a.type === 'folder' ? 0 : 1) - (b.type === 'folder' ? 0 : 1) || deCmp(a.name, b.name);
 // Sorted selection list [id, "Folder › Name"] for simple select fields. The label is already fully translated
 // (built-in names such as "Standard"/"Alle Computer" individually, custom names never) – so create the select field with data-notr.
 const collNameTr = (name, builtin) => (builtin === 1 ? tr(name) : name);
@@ -1610,6 +1611,28 @@ function collChoiceOptions(list, keep) {
   // 2.29.9: a selected collection that is not visible here (OU admin) is kept instead of being silently replaced
   if (keep !== undefined && keep !== null && keep !== '' && !opts.some((o) => String(o[0]) === String(keep))) opts.push([keep, fmtT('Sammlung #{0} (nicht sichtbar)', keep)]);
   return opts;
+}
+
+// 2.69.1: OU/group that no longer exists in the AD but is still used: where, and replace it everywhere at once
+function goneBox(c, cols, done) {
+  if (!c || !c.gone) return null;
+  return h('div.wbox', { style: { margin: '10px 12px' } }, h('span.wmark', '!'), h('div',
+    h('div', h('b', tr('Im Active Directory gibt es das nicht mehr:')), ' ', h('span.raw', c.gone.path)),
+    c.gone.used.length ? h('div', tr('Noch verwendet von:'), ' ', h('span', { 'data-notr': '1' }, c.gone.used.map((x) => tr(x)).join(', '))) : null,
+    h('div.muted', tr('Dort trifft sie keine Computer mehr. Wählen Sie, welche Sammlung an ihre Stelle tritt – danach verschwindet sie.')),
+    h('div', { style: { marginTop: '6px' } }, btn('Ersetzen durch …', () => replaceGoneDlg(c, cols, done), { icon: 'refresh', cls: 'primary' }))));
+}
+function replaceGoneDlg(c, cols, done) {
+  const opts = cols.filter((x) => x.type !== 'folder' && x.id !== c.id && !x.gone).map((x) => [x.id, collPath(cols, x.id)]).sort((a, b) => deCmp(a[1], b[1]));
+  const s = sel([['', tr('– bitte wählen –')], ...opts], c.gone.suggest || '', { 'data-notr': '1' });
+  modal('Sammlung ersetzen', h('div',
+    h('p', { style: { marginTop: '0' } }, fmtT('„{0}“ wird überall durch die ausgewählte Sammlung ersetzt:', c.name), ' ', h('span', { 'data-notr': '1' }, c.gone.used.map((x) => tr(x)).join(', '))),
+    h('div.form', field('Ersetzen durch', s, c.gone.suggest ? 'Vorschlag: gleicher Name an der neuen Stelle. Bitte prüfen.' : undefined))), [{ label: 'Abbrechen' },
+    { label: 'Ersetzen', cls: 'primary', onClick: async () => {
+      if (!s.value) { toast('Bitte eine Sammlung auswählen.', 'err'); return false; }
+      if (await run(() => POST(`/api/collections/${c.id}/replace`, { target: Number(s.value) }), 'Ersetzt') === undefined) return false;
+      S.collections = null; done(Number(s.value)); return true;
+    } }]);
 }
 
 // Multi-selection of collections (schedules, scan profiles). set: Set of the selected IDs (0 = entire inventory).
@@ -2080,7 +2103,7 @@ async function viewComputers(_parts, params) {
   // 2.33.3: alphabetical per level – at the top as before first AD, then Standard, then own; folders before collections
   const treeRank = (c) => (c.builtin === 2 || c.ad_kind ? 0 : c.builtin === 1 ? 1 : 2);
   // (the default collections keep their fixed order: Alle Computer, Online, Offline …)
-  Object.values(byParent).forEach((v) => v.sort((a, b) => treeRank(a) - treeRank(b)
+  Object.values(byParent).forEach((v) => v.sort((a, b) => treeRank(a) - treeRank(b) || collGone(a) - collGone(b)
     || (a.builtin === 1 && b.builtin === 1 ? 0 : (a.type === 'folder' ? 0 : 1) - (b.type === 'folder' ? 0 : 1) || deCmp(a.name, b.name))));
   const openState = (() => { try { return JSON.parse(localStorage.getItem('pk-tree-open') || '{}'); } catch (e) { return {}; } })();
   const saveOpen = () => { try { localStorage.setItem('pk-tree-open', JSON.stringify(openState)); } catch (e) { /* ignore */ } };
@@ -2136,6 +2159,7 @@ async function viewComputers(_parts, params) {
         { label: 'Dynamische Sammlung …', icon: 'coll', onClick: () => collectionDlg(null, { parentId: newIn(c), type: 'dynamic' }) },
         { label: 'Statische Sammlung …', icon: 'stat', onClick: () => collectionDlg(null, { parentId: newIn(c), type: 'static' }) },
         { label: 'Ordner …', icon: 'folder', onClick: () => collectionDlg(null, { parentId: newIn(c), type: 'folder' }) }] },
+      c && c.gone ? { label: 'Ersetzen durch …', icon: 'refresh', onClick: () => replaceGoneDlg(c, cols, (id) => go(`#/computers?c=${id}`)) } : null,
       c && canNew ? { label: 'Duplizieren', icon: 'coll', onClick: () => duplicate(c) } : null,
       // 2.57.0: export/import of collections - single ones or a whole folder (main admins)
       c && !isOU() && !c.builtin && !c.ad_kind ? { label: c.type === 'folder' ? 'Ordner exportieren' : 'Exportieren', icon: 'download', onClick: () => exportConfig({ collections: [c.id] }) } : null,
@@ -2197,7 +2221,7 @@ async function viewComputers(_parts, params) {
       // Default and AD areas are fixed: only expand/collapse, no dragging (copy via right click → Kopieren)
       style: { paddingLeft: `${8 + depth * 14}px` }, draggable: locked(c) ? 'false' : 'true', title: c.description || '', 'data-cid': c.id,
       onclick: () => { selId = c.id; if (c.type !== 'folder') selectColl(c.id); else { openState[c.id] = !isOpen; saveOpen(); drawTree(); } },
-    }, tw, h('span.ic-s', icon(COLL_ICON(c))), h('span.lbl', { class: c.builtin === 1 ? '' : 'raw' }, c.name),
+    }, tw, h('span.ic-s', icon(COLL_ICON(c))), h('span.lbl', { class: c.builtin === 1 || c.ad_kind === 'gone' ? '' : 'raw' }, c.name),
     wmark(markOf('collection', c.id), () => openEdit(c)),
     // collapsed: a "!" further down stays visible on the closed folder
     !isOpen && kids.length && collDescendants(cols, c.id).some((x) => markOf('collection', x).length)
@@ -2377,7 +2401,7 @@ async function viewComputers(_parts, params) {
   upd([]);
   const hint = h('div.tbl-hint.muted.small', 'Rechtsklick für weitere Aktionen · Strg/Umschalt + Klick für Mehrfachauswahl · Doppelklick öffnet · Computer auf eine statische Sammlung ziehen fügt sie hinzu');
 
-  pane.replaceChildren(t.el, hint);
+  pane.replaceChildren(goneBox(current, cols, (id) => go(`#/computers?c=${id}`)) || '', t.el, hint);
   return t;
   }
   await showList();
