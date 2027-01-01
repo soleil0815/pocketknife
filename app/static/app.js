@@ -1780,28 +1780,38 @@ async function logout() {
 // View: Overview
 // ---------------------------------------------------------------------------
 async function viewDashboard() {
-  setTop('Übersicht', 'Zustand der Umgebung auf einen Blick');
+  setTop('Übersicht', 'Zustand der Umgebung auf einen Blick',
+    btn('Anpassen …', () => dashboardDlg(), { icon: 'gear', title: 'Kacheln und Bereiche ein- und ausblenden, sortieren, eigene Sammlungen als Kachel' }));
   const [d] = await Promise.all([GET('/api/dashboard'), marksData()]);
   const cols = await collections();
   const nMarks = MARK_KINDS.reduce((a, [k]) => a + Object.keys(MARKS[k] || {}).length, 0);
   const byName = (n) => (cols.find((c) => c.builtin && c.name === n) || {}).id;
   const toColl = (n) => () => go(`#/computers?c=${byName(n) || ''}`);
   const tile = (v, l, cls, onClick) => h('div.card.tile', { class: cls, onclick: onClick }, h('div.v', num(v)), h('div.l', l));
-  const tiles = h('div.grid.tiles',
-    tile(d.computers, 'Computer gesamt', 'accent', toColl('Alle Computer')),
-    tile(d.online, 'Online', 'ok', toColl('Online')),
-    tile(d.scan_failed, 'Scan fehlgeschlagen', d.scan_failed ? 'err' : '', toColl('Scan fehlgeschlagen')),
-    tile(d.never_scanned, 'Nie gescannt', d.never_scanned ? 'warn' : '', toColl('Nie gescannt')),
-    tile(d.outdated_computers, `Computer mit veralteter Software (${num(d.outdated_installs)} Installationen)`, d.outdated_computers ? 'warn' : 'ok', toColl('Veraltete Software')),
-    tile(d.pending_reboot, 'Neustart ausstehend', d.pending_reboot ? 'warn' : '', toColl('Neustart ausstehend')),
-    tile(d.deploy_running, 'Laufende Bereitstellungen', 'info', () => go('#/deployments')),
-    tile(d.deploy_failed_7d, 'Fehlgeschlagene Ziele (7 Tage)', d.deploy_failed_7d ? 'err' : '', () => go('#/deployments')),
+  // 2.69.0: order and visibility come from the user's own arrangement (d.layout), the standard is the order below
+  const T = {
+    computers: () => tile(d.computers, 'Computer gesamt', 'accent', toColl('Alle Computer')),
+    online: () => tile(d.online, 'Online', 'ok', toColl('Online')),
+    scan_failed: () => tile(d.scan_failed, 'Scan fehlgeschlagen', d.scan_failed ? 'err' : '', toColl('Scan fehlgeschlagen')),
+    never_scanned: () => tile(d.never_scanned, 'Nie gescannt', d.never_scanned ? 'warn' : '', toColl('Nie gescannt')),
+    outdated_computers: () => tile(d.outdated_computers, `Computer mit veralteter Software (${num(d.outdated_installs)} Installationen)`, d.outdated_computers ? 'warn' : 'ok', toColl('Veraltete Software')),
+    pending_reboot: () => tile(d.pending_reboot, 'Neustart ausstehend', d.pending_reboot ? 'warn' : '', toColl('Neustart ausstehend')),
+    deploy_running: () => tile(d.deploy_running, 'Laufende Bereitstellungen', 'info', () => go('#/deployments')),
+    deploy_failed_7d: () => tile(d.deploy_failed_7d, 'Fehlgeschlagene Ziele (7 Tage)', d.deploy_failed_7d ? 'err' : '', () => go('#/deployments')),
     // 2.26: only if there are any – packages with a break in the repository (deployments are interrupted)
-    d.packages_broken ? tile(d.packages_broken, 'Pakete mit Bruch im Repository', 'err', () => go('#/packages')) : null,
+    packages_broken: () => (d.packages_broken ? tile(d.packages_broken, 'Pakete mit Bruch im Repository', 'err', () => go('#/packages')) : null),
     // 2.56.0: update lock - programs that have been open for days
-    d.inuse_long ? tile(d.inuse_long, 'Updates zurückgestellt – Programm seit Tagen geöffnet', 'warn', () => inUseList()) : null,
+    inuse_long: () => (d.inuse_long ? tile(d.inuse_long, 'Updates zurückgestellt – Programm seit Tagen geöffnet', 'warn', () => inUseList()) : null),
     // 2.57.0: everything with the yellow "!" in one list
-    nMarks ? tile(nMarks, 'Mit gelbem Warnzeichen – bitte ansehen', 'mark', () => marksList()) : null);
+    marks: () => (nMarks ? tile(nMarks, 'Mit gelbem Warnzeichen – bitte ansehen', 'mark', () => marksList()) : null),
+  };
+  const L = d.layout;
+  const shown = (k) => !L.hidden.includes(k);
+  const collTile = (c) => h('div.card.tile.coll', { onclick: () => go(`#/computers?c=${c.id}`), title: collPath(cols, c.id) },
+    h('div.v', c.error ? '–' : num(c.count)), h('div.l', h('span', { class: c.builtin === 1 ? '' : 'raw' }, c.name)),
+    c.error ? h('div.s', 'Filter fehlerhaft') : c.count ? h('div.s', fmtT('{0} offline · {1} veraltet', num(c.offline), num(c.outdated))) : null);
+  const tileEls = L.tiles.filter(shown).map((k) => (T[k] ? T[k]() : L.collections[k] ? collTile(L.collections[k]) : null)).filter(Boolean);
+  const tiles = tileEls.length ? h('div.grid.tiles', tileEls) : null;
 
   const maxOs = Math.max(1, ...d.os.map((o) => o.n));
   const osCard = h('div.card', h('div.card-h', h('h2', 'Betriebssysteme')), h('div.card-b',
@@ -1829,8 +1839,96 @@ async function viewDashboard() {
     w.loaded ? kv([['Pakete', num(w.count)], ['Stand', fmtDate(w.updated)], ['Format', w.schema]])
       : h('div', h('p.muted', w.error || 'Noch nicht geladen.'), isOU() ? null : btn('Jetzt laden', () => run(() => POST('/api/winget/refresh'), 'Download gestartet')))));
 
-  setContent(h('div.grid', guardBanner(d.guard), tiles, h('div.grid.two', osCard, outCard, depCard, logCard, wgCard)));
+  const C = { os: osCard, top_outdated: outCard, deployments: depCard, logs: logCard, winget: wgCard };
+  const cardEls = L.cards.filter(shown).map((k) => C[k]).filter(Boolean);
+  setContent(h('div.grid', guardBanner(d.guard), tiles, cardEls.length ? h('div.grid.two', cardEls) : null,
+    !tiles && !cardEls.length ? h('div.empty', 'Alles ausgeblendet – über „Anpassen …“ wieder einblenden.') : null));
   every(30000, () => { if (parseHash().parts[0] === 'dashboard') route(); });
+}
+
+// 2.69.0: arrange the overview - tiles and areas on/off and sorted, collections as own tiles. Per user, on the server.
+// "Standard wiederherstellen" brings the original view back at any time.
+const DASH_TILES = { computers: 'Computer gesamt', online: 'Online', scan_failed: 'Scan fehlgeschlagen', never_scanned: 'Nie gescannt',
+  outdated_computers: 'Computer mit veralteter Software', pending_reboot: 'Neustart ausstehend', deploy_running: 'Laufende Bereitstellungen',
+  deploy_failed_7d: 'Fehlgeschlagene Ziele (7 Tage)', packages_broken: 'Pakete mit Bruch im Repository',
+  inuse_long: 'Updates zurückgestellt – Programm seit Tagen geöffnet', marks: 'Mit gelbem Warnzeichen – bitte ansehen' };
+const DASH_CARDS = { os: 'Betriebssysteme', top_outdated: 'Häufigste veraltete Software', deployments: 'Letzte Bereitstellungen',
+  logs: 'Warnungen & Fehler', winget: 'winget-Katalog' };
+const DASH_IF_ANY = new Set(['packages_broken', 'inuse_long', 'marks']);  // only appear when there is something
+
+async function dashboardDlg() {
+  const [d, cols] = await Promise.all([GET('/api/dashboard'), collections(true)]);
+  const L = d.layout;
+  const st = { tiles: [...L.tiles], cards: [...L.cards], hidden: new Set(L.hidden) };
+  const start = JSON.stringify([st.tiles, st.cards, [...st.hidden].sort()]);
+  const byId = new Map(cols.map((c) => [c.id, c]));
+  const collOf = (k) => (k.startsWith('c:') ? byId.get(Number(k.slice(2))) || L.collections[k] : null);
+  const boxes = { tiles: h('div.cc-list'), cards: h('div.cc-list') };
+  let drag = null;  // { list, key }
+  const move = (list, key, target, below) => {
+    const a = st[list].filter((x) => x !== key);
+    a.splice(a.indexOf(target) + (below ? 1 : 0), 0, key);
+    st[list] = a;
+  };
+  const draw = (list) => boxes[list].replaceChildren(...st[list].map((k, i) => {
+    const c = collOf(k);
+    const on = !st.hidden.has(k);
+    const row = h('div.cc-row', { draggable: 'true', class: on ? '' : 'off', 'data-k': k },
+      h('span.cc-grip', { title: 'Ziehen zum Verschieben' }, '⠿'),
+      h('label.chk', h('input', { type: 'checkbox', checked: on, onchange: (e) => { if (e.target.checked) st.hidden.delete(k); else st.hidden.add(k); draw(list); } }),
+        c ? h('span', { class: c.builtin === 1 ? '' : 'raw', title: collPath(cols, c.id) }, c.name) : h('span', (list === 'tiles' ? DASH_TILES : DASH_CARDS)[k])),
+      c ? h('span.badge.small', 'Sammlung') : DASH_IF_ANY.has(k) ? h('span.muted.small', { title: 'Erscheint nur, wenn es etwas zu melden gibt' }, 'nur bei Bedarf') : null,
+      h('span.spacer'),
+      c ? h('button.small.ghost', { type: 'button', title: 'Kachel entfernen (die Sammlung bleibt)', onclick: () => { st.tiles = st.tiles.filter((x) => x !== k); st.hidden.delete(k); draw(list); } }, icon('trash')) : null,
+      h('button.small.ghost', { type: 'button', title: 'Nach oben', disabled: i === 0, onclick: () => { move(list, k, st[list][i - 1], false); draw(list); } }, '▲'),
+      h('button.small.ghost', { type: 'button', title: 'Nach unten', disabled: i === st[list].length - 1, onclick: () => { move(list, k, st[list][i + 1], true); draw(list); } }, '▼'));
+    row.addEventListener('dragstart', (e) => { drag = { list, key: k }; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', k); } catch (x) { /* ignore */ } row.classList.add('dragging'); });
+    row.addEventListener('dragend', () => { drag = null; row.classList.remove('dragging'); });
+    row.addEventListener('dragover', (e) => {
+      if (!drag || drag.list !== list || drag.key === k) return;
+      e.preventDefault();
+      const below = e.clientY > row.getBoundingClientRect().top + row.offsetHeight / 2;
+      row.classList.toggle('drop-b', below); row.classList.toggle('drop-a', !below);
+    });
+    row.addEventListener('dragleave', () => row.classList.remove('drop-a', 'drop-b'));
+    row.addEventListener('drop', (e) => {
+      e.preventDefault();
+      const below = row.classList.contains('drop-b');
+      if (drag && drag.list === list && drag.key !== k) move(list, drag.key, k, below);
+      drag = null;
+      draw(list);
+    });
+    return row;
+  }));
+  draw('tiles'); draw('cards');
+  const pick = async () => {
+    const set = new Set(st.tiles.filter((k) => k.startsWith('c:')).map((k) => Number(k.slice(2))));
+    const body = await collPicker(set, { allowAll: false });
+    modal('Sammlungen als Kachel', body, [{ label: 'Abbrechen' }, { label: 'Übernehmen', cls: 'primary', onClick: () => {
+      st.tiles = st.tiles.filter((k) => !k.startsWith('c:') || set.has(Number(k.slice(2))));
+      for (const id of set) if (!st.tiles.includes(`c:${id}`)) st.tiles.push(`c:${id}`);
+      st.hidden = new Set([...st.hidden].filter((k) => st.tiles.includes(k) || st.cards.includes(k)));
+      draw('tiles');
+    } }], { wide: true });
+  };
+  modal('Übersicht anpassen', h('div',
+    h('p.muted', 'Gilt nur für Ihren Benutzer, auf jedem PC. Haken = sichtbar, Reihenfolge durch Ziehen oder mit den Pfeilen.'),
+    h('h3.dash-h', 'Kacheln'), boxes.tiles,
+    h('div.row', btn('Sammlung als Kachel …', pick, { icon: 'plus', cls: 'small', title: 'z. B. alle Notebooks – zeigt Anzahl, offline und veraltet, ein Klick öffnet die Sammlung' })),
+    h('h3.dash-h', 'Bereiche darunter'), boxes.cards), [
+    { label: 'Standard wiederherstellen', icon: 'refresh', onClick: async () => {
+      if (!(await confirmDlg('Die Übersicht wieder auf den Standard zurücksetzen? Eigene Kacheln und die Reihenfolge gehen verloren, die Sammlungen selbst bleiben.', 'Zurücksetzen'))) return false;
+      await DEL('/api/dashboard/layout');
+      toast('Standard wiederhergestellt', 'ok');
+      route();
+      return true;
+    } },
+    { label: 'Abbrechen' },
+    { label: 'Speichern', cls: 'primary', onClick: async () => {
+      await PUT('/api/dashboard/layout', { tiles: st.tiles, cards: st.cards, hidden: [...st.hidden] });
+      toast('Gespeichert', 'ok');
+      route();
+    } }], { sticky: true, dirty: () => JSON.stringify([st.tiles, st.cards, [...st.hidden].sort()]) !== start });
 }
 
 // winget only runs from Windows 10 1809 / Windows Server 2019 (build 17763) – like deploy.WINGET_MIN_BUILD

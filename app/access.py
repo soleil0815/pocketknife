@@ -401,6 +401,8 @@ ROUTES = {
     ("POST", "/api/news/seen"): OPEN,
     # Overview and computers (handlers filter lists)
     ("GET", "/api/dashboard"): OPEN,
+    ("PUT", "/api/dashboard/layout"): OPEN,      # 2.69.0: own view only; handler checks the collections (visible ones)
+    ("DELETE", "/api/dashboard/layout"): OPEN,
     ("GET", "/api/computers"): OPEN,
     ("GET", "/api/computers/{cid}"): _p_cid,
     ("GET", "/api/computers/{cid}/cat/{cat}"): _p_cid,

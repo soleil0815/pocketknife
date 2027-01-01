@@ -2,6 +2,18 @@
  "_info": "Neuigkeiten in der App (Seitenleiste → „Neu“). Je Version kurze, verständliche Punkte – kein CHANGELOG. kind: security | new | improved | fixed; audience: all (alle) | admin (nur Hauptadmins). Neueste Version zuerst. Jede Version in VERSION braucht hier einen Eintrag (Selbsttest).",
  "versions": [
   {
+   "version": "2.69.0",
+   "date": "2027-01-01",
+   "items": [
+    {
+     "kind": "new",
+     "audience": "admin",
+     "de": "Übersicht anpassen: Kacheln und Bereiche ein- und ausblenden, sortieren und eigene Sammlungen (z. B. alle Notebooks) als Kachel anzeigen. Jeder Benutzer hat seine eigene Übersicht; „Standard wiederherstellen“ bringt die ursprüngliche zurück.",
+     "en": "Customize the overview: show, hide and sort tiles and areas, and show own collections (e.g. all notebooks) as tiles. Every user has their own overview; “Restore standard view” brings back the original."
+    }
+   ]
+  },
+  {
    "version": "2.68.22",
    "date": "2026-12-31",
    "items": [
