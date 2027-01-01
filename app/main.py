@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 
-from . import (access, backup, cfgexport, health, inuse, labels, labelprint, recent, gphistory, clientfiles, loadstats, integrity, kiosk, news, pkgexport, repoedit, repofiles, sso, customreports, mailer, notify, diskusage, kerberos, presence, tls, actions, ad, auth, guard, profiles, remote_desktop, scanners, tools, uninstall, collections_, config, db, deploy, inventory, pklog, remote, reports, scheduler,
+from . import (access, backup, cfgexport, dashboard, health, inuse, labels, labelprint, recent, gphistory, clientfiles, loadstats, integrity, kiosk, news, pkgexport, repoedit, repofiles, sso, customreports, mailer, notify, diskusage, kerberos, presence, tls, actions, ad, auth, guard, profiles, remote_desktop, scanners, tools, uninstall, collections_, config, db, deploy, inventory, pklog, remote, reports, scheduler,
                schedules, steps, util, winget, wingetcache)
 
 
@@ -364,8 +364,28 @@ def api_session_idle(user=A):
 # --- Dashboard -----------------------------------------------------------------
 @app.get("/api/dashboard")
 def api_dashboard(user=U):
-    if access.scoped(user):
-        return _dashboard_scoped(user)
+    d = _dashboard_scoped(user) if access.scoped(user) else _dashboard_all()
+    d["layout"] = dashboard.view(user, lambda: _visible_collections(user))  # 2.69.0: own arrangement, collection tiles
+    return d
+
+
+@app.put("/api/dashboard/layout")
+def api_dashboard_layout(data: dict = Body(...), user=U):
+    """2.69.0: own arrangement of the overview (per user)."""
+    try:
+        return dashboard.save(user, data, _visible_collections(user))
+    except ValueError as e:
+        _err(e)
+
+
+@app.delete("/api/dashboard/layout")
+def api_dashboard_layout_reset(user=U):
+    """2.69.0: back to the standard view."""
+    dashboard.reset(user)
+    return {"ok": True}
+
+
+def _dashboard_all():
     v = db.val
     return {
         "computers": v("SELECT COUNT(*) FROM computers", default=0),

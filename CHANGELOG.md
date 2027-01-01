@@ -2,6 +2,15 @@
 
 New entries are in English. Entries up to and including 2.38.4-s1 (November 2026) are in German.
 
+## pocketknife-2.69.0 (01.01.2027)
+- **Overview - customizable per user:** "Anpassen …" shows, hides and sorts the tiles and the areas below (dragging or arrows) and adds collections as own tiles (number of computers, offline, with outdated software; click opens the collection; at most 24). Stored per user on the server (`user_prefs`, new module `dashboard.py`), the same on every PC
+- **"Standard wiederherstellen"** brings the original overview back at any time; the collections stay. Without own changes the overview looks as before. Tiles of later versions appear at their standard place in a customized overview; deleted collections disappear; a broken filter only affects its own tile
+- OU admins: only collections of their area, numbers only of their computers. The mass protection notice cannot be hidden
+- **API:** `GET /api/dashboard` with `layout`, new `PUT/DELETE /api/dashboard/layout`
+- **Diagnostic package:** customized overviews (number of users, own tiles, hidden entries - never names)
+- Help (de/en), new screenshot of the overview
+- **Self-test:** standard, order/hidden/own tiles, limits and unknown keys, later tiles, deleted collection, broken filter and entry, reset, per user, OU admin, UI
+
 ## pocketknife-2.68.22 (31.12.2026)
 - **Installed twice - checked after every installation, on every path:** until now only a winget update cleaned up, and only if the inventory already showed the program twice beforehand. An update that itself switched the installer (7-Zip 26.06 as EXE -> 26.07 as MSI: "7-Zip 26.06 (x64)" + "7-Zip 26.07 (x64 edition)") left both. Now the client checks after every winget installation/update (also "no applicable update"), every winget cache installation and every own package install step with a detection: all visible uninstall entries matching the step's detection or the inventory names of the winget ID (`dedupe_family`), grouped by architecture; the newest stays (same version: the MSI), the older is removed silently, a remaining MSI is repaired, a remaining EXE installed again via winget
 - **Safety:** an older entry is only removed with the same major version or if the inventory maps it to this winget ID; never if it is mapped to another winget ID (runtime 8 next to 9, Python 3.13 next to 3.15); hidden components (SystemComponent, ParentKeyName) never count; too general patterns are ignored

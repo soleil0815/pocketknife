@@ -14921,6 +14921,87 @@ def _():
             db.ex("DELETE FROM software WHERE computer_id=?", (x,))
             db.ex("DELETE FROM computers WHERE id=?", (x,))
 
+@test("2.69.0 overview per user: hide, sort, collections as own tiles, back to the standard; unknown keys, deleted collections, later tiles, broken entries/filters, OU admins")
+def _():
+    from app import access, collections_, dashboard as D, diagnostics
+    import inspect
+    u, o = {"username": "dash-a"}, {"username": "dash-b"}
+    c1 = db.ex("INSERT INTO computers(name, online) VALUES('DB-NB1', 1)")
+    c2 = db.ex("INSERT INTO computers(name, online) VALUES('DB-NB2', 0)")
+    db.ex("INSERT INTO software(computer_id, name, version, outdated) VALUES(?, 'X', '1', 1)", (c2,))
+    col = db.ex("INSERT INTO collections(name, type, match, filters) VALUES('DB-Notebooks', 'static', 'all', '{}')")
+    fol = db.ex("INSERT INTO collections(name, type, match, filters) VALUES('DB-Ordner', 'folder', 'all', '{}')")
+    for c in (c1, c2):
+        db.ex("INSERT INTO collection_members(collection_id, computer_id) VALUES(?,?)", (col, c))
+    collections_.invalidate()
+    orig_ids, orig_where = access.computer_ids, collections_.where_for
+    try:
+        std = D.view(u)
+        assert std["standard"] and std["tiles"] == list(D.TILES) and std["cards"] == list(D.CARDS) and not std["hidden"] and not std["collections"]
+        k = f"c:{col}"
+        D.save(u, {"tiles": [k, "online", "computers", "online", "nonsense", f"c:{fol}", "c:99999999", "c:-1", "c:x"],
+                   "cards": ["winget", "os"], "hidden": ["scan_failed", "logs", "nonsense", "guard"]})
+        v = D.view(u)
+        assert not v["standard"] and v["tiles"][:3] == [k, "online", "scan_failed"] and v["tiles"].count("online") == 1, v["tiles"]
+        assert set(v["tiles"]) == set(D.TILES) | {k} and set(v["cards"]) == set(D.CARDS), "missing ones stay at their place"
+        assert v["cards"].index("winget") < v["cards"].index("os") and set(v["hidden"]) == {"scan_failed", "logs"}
+        assert v["collections"][k] == {"id": col, "name": "DB-Notebooks", "builtin": 0, "count": 2, "offline": 1, "outdated": 1}, v["collections"]
+        assert D.view(o)["standard"], "another user keeps the standard"
+        # a tile that comes with a later version appears behind its predecessor
+        assert D._merge(["b", "a"], ["new0", "a", "new", "b"]) == ["new0", "b", "a", "new"]
+        # OU admin: only their computers; an invisible collection neither shows nor can be saved
+        access.computer_ids = lambda user: {c1}
+        assert D.view(u)["collections"][k]["count"] == 1 and D.view(u)["collections"][k]["outdated"] == 0
+        assert k not in D.view(u, lambda: set())["tiles"] and D.view(u, set())["collections"] == {}
+        assert k not in D.save(o, {"tiles": [k, "online"]}, visible=set())["tiles"]
+        D.reset(o)
+        access.computer_ids = orig_ids
+        # a broken filter only affects its own tile
+        collections_.invalidate()
+
+        def boom(cid):
+            raise ValueError("broken")
+        collections_.where_for = boom
+        e = D.view(u)["collections"][k]
+        assert e["error"] is True and e["count"] is None
+        collections_.where_for = orig_where
+        s = D.summary()
+        assert s == {"users_customized": 1, "collection_tiles": 1, "hidden_entries": 2} and "DB-" not in json.dumps(s), s
+        # limits and wrong input
+        for bad in ("x", {"tiles": "x"}, {"tiles": [f"c:{i}" for i in range(1, 27)]}):
+            try:
+                D.save(u, bad)
+                raise AssertionError(f"accepted: {bad}")
+            except ValueError:
+                pass
+        # deleted collection: its tile disappears
+        db.ex("DELETE FROM collections WHERE id=?", (col,))
+        assert k not in D.view(u)["tiles"]
+        # reset; saving the standard order stores nothing; a broken entry counts as standard
+        D.reset(u)
+        assert D.view(u)["standard"]
+        D.save(u, {"tiles": list(D.TILES), "cards": list(D.CARDS), "hidden": []})
+        assert not db.val("SELECT COUNT(*) FROM user_prefs WHERE username='dash-a' AND key=?", (D.KEY,))
+        db.ex("INSERT INTO user_prefs(username, key, value) VALUES('dash-a', ?, '[broken')", (D.KEY,))
+        assert D.view(u)["standard"]
+    finally:
+        access.computer_ids, collections_.where_for = orig_ids, orig_where
+        db.ex("DELETE FROM user_prefs WHERE username IN ('dash-a', 'dash-b')")
+        db.ex("DELETE FROM collections WHERE id IN (?,?)", (col, fol))
+        db.ex("DELETE FROM software WHERE computer_id IN (?,?)", (c1, c2))
+        db.ex("DELETE FROM computers WHERE id IN (?,?)", (c1, c2))
+        collections_.invalidate()
+    for m in ("PUT", "DELETE"):
+        assert access.ROUTES[(m, "/api/dashboard/layout")] is access.OPEN
+    assert '"dashboard": __import__("app.dashboard"' in inspect.getsource(diagnostics)
+    js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "static", "app.js"), encoding="utf-8").read()
+    dlg = js[js.index("async function dashboardDlg()"):js.index("// winget only runs from Windows 10 1809")]
+    assert "'Standard wiederherstellen'" in dlg and "DEL('/api/dashboard/layout')" in dlg
+    view = js[js.index("async function viewDashboard()"):js.index("// 2.69.0: arrange the overview")]
+    for x in D.TILES:
+        assert f"    {x}: () =>" in view and f" {x}: '" in dlg or f"{x}: '" in js[js.index("const DASH_TILES"):js.index("async function dashboardDlg()")], x
+    assert "setContent(h('div.grid', guardBanner(d.guard), tiles" in view, "the mass protection notice is always shown"
+
 
 
 def main():
