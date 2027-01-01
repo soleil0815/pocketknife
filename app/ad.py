@@ -1555,7 +1555,7 @@ def _ad_coll(kind, dn, name, parent, ctype, flt, sort):
     row = db.q1("SELECT id FROM collections WHERE ad_kind=? AND lower(ad_dn)=lower(?)", (kind, dn))
     fj = json.dumps(flt, ensure_ascii=False)
     if row:
-        db.ex("UPDATE collections SET name=?, parent_id=?, type=?, match='all', filters=?, builtin=?, sort=? WHERE id=?",
+        db.ex("UPDATE collections SET name=?, parent_id=?, type=?, match='all', filters=?, builtin=?, sort=?, ad_gone=NULL WHERE id=?",
               (name, parent, ctype, fj, AD_BUILTIN, sort, row["id"]))
         return row["id"]
     return db.ex("INSERT INTO collections(name, parent_id, type, match, filters, builtin, sort, ad_dn, ad_kind) "
@@ -1567,16 +1567,19 @@ def _ends(dn):
         {"type": "cond", "table": "computer", "column": "ou", "op": "ends", "value": "," + dn}]}
 
 
-def _follow_moves(objects):
+def _follow_moves(objects, lost=None):
     """2.69.1: an OU or group moved or renamed in the AD keeps its collection (recognised by the objectGUID) - schedules,
-    scan profiles, tenants and overview tiles that use it continue to apply to the same computers."""
+    scan profiles, tenants and overview tiles that use it continue to apply to the same computers. lost: see _lost_moves."""
     from . import collections_
     by_guid = {g: dn for dn, g in objects.values() if g}
     rows = db.q("SELECT id, name, ad_dn, ad_guid, ad_kind FROM collections WHERE builtin=? AND ad_kind IN ('ou', 'group')", (AD_BUILTIN,))
     for r in rows:
-        dn = by_guid.get(r["ad_guid"]) if r["ad_guid"] else None
+        dn = by_guid.get(r["ad_guid"]) if r["ad_guid"] else (lost or {}).get(r["id"])
         if dn and norm_dn(dn) != norm_dn(r["ad_dn"]):
             pklog.info("ad", f"AD-Abgleich: {dn_path(r['ad_dn'])} liegt jetzt unter {dn_path(dn)} – die Sammlung zieht mit um.")
+            if r["id"] in (lost or {}):  # says why the old one had stayed in the tree
+                users = ", ".join(collections_.used_by([r["id"]]))
+                pklog.info("ad", f"{dn_path(r['ad_dn'])} stand noch im Baum, weil sie hier verwendet wird: {users}")
             r["moved"] = True
             r["ad_dn"] = dn
             db.ex("UPDATE collections SET ad_dn=? WHERE id=?", (dn, r["id"]))
@@ -1597,32 +1600,64 @@ def _follow_moves(objects):
             first[k] = r["id"]
 
 
-def gone_info(cid):
-    """2.69.1: for a collection whose OU/group no longer exists in the AD: what still uses it and which one probably
-    replaces it (same name, preferably below the former parent). Only a suggestion - the admin decides."""
-    from . import collections_
-    c = db.q1("SELECT c.* FROM collections c JOIN collections p ON p.id=c.parent_id AND p.ad_kind='gone' WHERE c.id=?", (cid,))
-    if not c or c["ad_kind"] not in ("ou", "group"):
-        return None
-    used = collections_.used_by([cid]) + sorted(
-        f"Untergeordnete Sammlung „{r['name']}“" for r in db.q("SELECT name FROM collections WHERE parent_id=? AND builtin=0", (cid,)))
-    same = [r for r in db.q("SELECT c.id, c.name, c.ad_dn FROM collections c LEFT JOIN collections p ON p.id=c.parent_id "
-                            "WHERE c.ad_kind=? AND c.id != ? AND COALESCE(p.ad_kind, '') != 'gone'", (c["ad_kind"], cid))
-            if r["name"].lower() == c["name"].lower()]
-    near = [r for r in same if _is_under(r["ad_dn"], parent_dn(c["ad_dn"]))]
-    hit = near[0] if len(near) == 1 else same[0] if len(same) == 1 else None
-    return {"path": dn_path(c["ad_dn"]), "used": used, "suggest": hit["id"] if hit else None}
+def _lost_moves(objects):
+    """2.69.1: OUs/groups moved before their objectGUID was known: {collection ID: new DN}. Looked up once, when such a used
+    collection is first found to be gone. OUs: the daily backups still know which computers were in the old OU - where
+    (more than half of) them are now, below an OU of the same name, is the moved OU. Nothing is guessed by name alone.
+    Groups: their name is unique in the domain."""
+    from . import backup
+    used = _referenced_collections()
+    lost = [r for r in db.q("SELECT id, ad_dn, ad_kind FROM collections WHERE builtin=? AND ad_kind IN ('ou', 'group') "
+                            "AND ad_guid IS NULL AND COALESCE(ad_gone, 0)=0", (AD_BUILTIN,))
+            if r["id"] in used and norm_dn(r["ad_dn"]) not in objects]
+    out = {}
+    for r in [x for x in lost if x["ad_kind"] == "group"]:
+        hits = [dn for k, (dn, _g) in objects.items() if split_dn(k)[0] == split_dn(norm_dn(r["ad_dn"]))[0]]
+        if len(hits) == 1:
+            out[r["id"]] = hits[0]
+    open_ = [x for x in lost if x["ad_kind"] == "ou"]
+    now = {r["ad_guid"]: r["dn"] for r in db.q("SELECT ad_guid, dn FROM computers WHERE COALESCE(ad_guid, '') != '' AND ad_present=1 "
+                                               "AND COALESCE(dn, '') != ''")} if open_ else {}
+    for b in backup.listing() if open_ else []:
+        if not open_:
+            break
+        try:
+            before = backup.computer_dns(b["name"])
+        except Exception as e:  # noqa: BLE001 - a damaged backup: the next one may do
+            pklog.warn("ad", f"Sicherung {b['name']} konnte nicht gelesen werden: {e}")
+            continue
+        for r in list(open_):
+            n = len(split_dn(r["ad_dn"]))
+            votes: dict = {}
+            total = 0
+            for guid, dn in before:
+                if not _is_under(dn, r["ad_dn"]):
+                    continue
+                total += 1
+                new = split_dn(now.get(guid) or "")
+                tail = len(split_dn(dn)) - n  # computer and OUs in between, unchanged by the move
+                if norm_dn(",".join(new[:tail])) == norm_dn(",".join(split_dn(dn)[:tail])):
+                    votes[norm_dn(",".join(new[tail:]))] = votes.get(norm_dn(",".join(new[tail:])), 0) + 1
+            if not total:
+                continue  # backup from after the move - an older one knows it
+            open_.remove(r)
+            top = max(votes, key=lambda k: votes[k], default="")
+            if top in objects and votes[top] * 2 > total and split_dn(top)[0] == split_dn(norm_dn(r["ad_dn"]))[0]:
+                out[r["id"]] = objects[top][0]
+    return out
 
 
 def sync_ad_collections(objects=None):
     """Mirrors the OU structure (only containers with computers) and the computer groups as collections.
     objects: see _container_objects (None = unknown, e.g. when only the setting was changed: nothing moves or counts as gone)."""
+    from . import access, collections_
     want_ou = bool(db.setting("ad_ou_collections"))
     want_grp = bool(db.setting("ad_group_collections"))
     keep = set()
+    lost = _lost_moves(objects) if objects else {}  # reads backups - not inside the transaction
     with db.tx():
         if objects:
-            _follow_moves(objects)
+            _follow_moves(objects, lost)
         # Used by schedules, scan profiles, tenants ...: kept even if the OU/group has no computers at the moment
         used = _referenced_collections()
         still: dict = {k: {} for k in ("ou", "group")}  # used and still in the AD: name and place are kept up to date as well
@@ -1670,19 +1705,16 @@ def sync_ad_collections(objects=None):
                     flt = {"type": "group", "match": "all", "items": [
                         {"type": "cond", "table": "ad_groups", "column": "dn", "op": "equals", "value": g["dn"]}]}
                     keep.add(_ad_coll("group", g["dn"], g["name"], folder, "dynamic", flt, 0))
-        # 2.69.1: used, but the OU/group no longer exists in the AD: out of the structure into a folder of its own, where the
-        # admin sees what still uses it and can replace it - silently dropping the target would be worse
-        if objects and root:
-            gone = [r for r in db.q("SELECT id, ad_dn, ad_kind FROM collections WHERE builtin=? AND ad_kind IN ('ou', 'group')", (AD_BUILTIN,))
-                    if r["id"] in used and r["id"] not in keep and norm_dn(r["ad_dn"]) not in objects
-                    and norm_dn(r["ad_dn"]) not in present]
-            if gone:
-                folder = _ad_coll("gone", "gone:" + config.BASE_DN, "Nicht mehr im AD", root, "folder",
-                                  {"type": "group", "match": "all", "items": []}, 100)
-                keep.add(folder)
-                for r in gone:
+        # 2.69.1: the tree shows exactly what is in the AD. Used, but the OU/group no longer exists there: not shown anywhere any
+        # more; only the entry stays, so that a schedule does not lose its target silently - it carries the yellow "!" instead
+        if objects:
+            for r in db.q("SELECT id, name, ad_dn, ad_gone FROM collections WHERE builtin=? AND ad_kind IN ('ou', 'group')", (AD_BUILTIN,)):
+                if r["id"] in used and r["id"] not in keep and norm_dn(r["ad_dn"]) not in objects and norm_dn(r["ad_dn"]) not in present:
                     keep.add(r["id"])
-                    db.ex("UPDATE collections SET parent_id=?, sort=0 WHERE id=?", (folder, r["id"]))
+                    if not r["ad_gone"]:
+                        db.ex("UPDATE collections SET ad_gone=1, parent_id=NULL WHERE id=?", (r["id"],))
+                        users = ", ".join(collections_.used_by([r["id"]]))
+                        pklog.warn("ad", f"{dn_path(r['ad_dn'])} gibt es im Active Directory nicht mehr, wird aber noch verwendet: {users}")
         # The rest of the used ones (e.g. structure switched off, objects unknown) stays where it is
         allc = {r["id"]: r["parent_id"] for r in db.q("SELECT id, parent_id FROM collections")}
         for cid in list(used):
@@ -1700,7 +1732,6 @@ def sync_ad_collections(objects=None):
             for r in db.q("SELECT id, ad_dn FROM collections WHERE builtin=? AND ad_kind IN ('ou', 'group') AND ad_guid IS NULL", (AD_BUILTIN,)):
                 if norm_dn(r["ad_dn"]) in objects:
                     db.ex("UPDATE collections SET ad_guid=? WHERE id=?", (objects[norm_dn(r["ad_dn"])][1], r["id"]))
-    from . import access, collections_
     collections_.invalidate()
     access.flush()
     return len(keep)

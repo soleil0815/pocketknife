@@ -55,7 +55,7 @@ def _usable(ids, visible):
     """The collections among ids that exist, are no folder and are visible to the user (visible: None = all)."""
     if not ids:
         return {}
-    rows = db.q(f"SELECT id, name, builtin, parent_id FROM collections WHERE type != 'folder' AND id IN ({','.join('?' * len(ids))})",
+    rows = db.q(f"SELECT id, name, builtin, parent_id FROM collections WHERE type != 'folder' AND COALESCE(ad_gone, 0)=0 AND id IN ({','.join('?' * len(ids))})",
                 tuple(ids))
     return {r["id"]: r for r in rows if visible is None or r["id"] in visible}
 

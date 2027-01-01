@@ -5,12 +5,12 @@ New entries are in English. Entries up to and including 2.38.4-s1 (November 2026
 ## pocketknife-2.69.1 (01.01.2027)
 - **AD collections - OUs moved in the AD:** after restructuring, old OUs stayed in the tree next to the new ones. Cause: an OU was recognised only by its path (DN), a moved one counted as new, and the old one was kept (empty) as soon as a schedule, scan profile, tenant, report or package used it - whose target then silently matched no computer any more
 - **Moved or renamed OUs and groups keep their collection:** recognised by the objectGUID (new column `collections.ad_guid`, read with every sync). Everything that uses it continues to apply to the same computers. An OU deleted and created again at the same place keeps its collection as before
-- **OUs/groups that no longer exist in the AD** disappear. If still used, they are moved out of the structure into the folder "Nicht mehr im AD", showing what uses them; "Ersetzen durch …" replaces them everywhere at once (suggestion by name, never automatically), then they are gone. This also covers OUs moved before this version
+- **The tree shows exactly the AD, nothing to click:** OUs/groups that no longer exist there disappear from the tree and all selection lists. If one was still used by a schedule, scan profile or own dynamic collection, that one carries the yellow "!" (new for schedules) and the log names everything that uses it
+- **Moved before this version** (no GUID known yet): the first sync finds the new place with the daily backups - where most computers of the old OU are now, below an OU of the same name. Groups by their name (unique in the domain). Never by an OU name alone
 - If the OUs cannot be read, nothing counts as gone. Disabled computers that are not synced keep their current path, so their old OU no longer stays in the tree
-- **API:** `GET /api/collections` with `gone`, new `POST /api/collections/{cid}/replace` (main admins)
 - **Diagnostic package:** AD collections (number, without GUID, no longer in the AD but used)
 - Help (de/en)
-- **Self-test:** move, rename, sub-OUs, group, OUs moved before the update, replacing in every place, unreadable OUs, empty but existing OU
+- **Self-test:** move, rename, sub-OUs, group, OUs moved before the update (backup), replacing in every place, deleted but used OU, unreadable OUs, empty but existing OU
 
 ## pocketknife-2.69.0 (01.01.2027)
 - **Overview - customizable per user:** "Anpassen …" shows, hides and sorts the tiles and the areas below (dragging or arrows) and adds collections as own tiles (number of computers, offline, with outdated software; click opens the collection; at most 24). Stored per user on the server (`user_prefs`, new module `dashboard.py`), the same on every PC

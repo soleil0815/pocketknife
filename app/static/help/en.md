@@ -643,9 +643,9 @@ The normal collection dialog then opens with the finished filter – adjust name
 
 If enabled under **Settings → Active Directory**, the sync creates the OU structure under an entry named after the domain, plus a "Groups" folder with all AD groups that contain computers. POCKET KNIFE maintains these collections itself; in the tree they can only be expanded and collapsed, not moved.
 
-**When AD changes (from 2.69.1):** if an OU or group is **moved or renamed** in AD, its collection moves along at the next sync. Schedules, scan profiles, tenants and overview tiles that use it continue to apply to the same computers. If an OU no longer exists in AD (or no longer contains computers), its collection disappears. Only if a deleted OU or group is still used somewhere does it appear in the folder **No longer in AD** at the very bottom of the AD structure: a click on it shows where it is used, and **Replace with …** enters the new collection everywhere there – with a suggestion if there is one with the same name. It is then gone, and once nothing is left, so is the folder.
+**When AD changes (from 2.69.1):** the tree shows exactly the structure from AD, without you having to do anything. If an OU or group is **moved or renamed** in AD, its collection moves along at the next sync. Schedules, scan profiles, tenants and overview tiles that use it continue to apply to the same computers. If an OU or group no longer exists in AD, it disappears from the tree and from all selection lists. If a schedule, scan profile or own dynamic collection was still based on it, they carry the yellow warning sign and no longer match any computers through it.
 
-If OUs were already moved **before** the update to 2.69.1, POCKET KNIFE does not know the connection yet; after the first sync these old OUs are listed in "No longer in AD" if they are still used.
+OUs that were already moved **before** the update to 2.69.1 are matched by the first sync using the daily backups, which still know which computers were in the old OU.
 
 ## Printing labels {#labels}
 

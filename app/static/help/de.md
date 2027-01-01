@@ -643,9 +643,9 @@ Danach öffnet sich der normale Sammlungsdialog mit dem fertigen Filter – Name
 
 Ist es unter **Einstellungen → Active Directory** eingeschaltet, legt der Abgleich die OU-Struktur unter einem Eintrag mit dem Domänennamen an und einen Ordner „Gruppen“ mit allen AD-Gruppen, die Computer enthalten. Diese Sammlungen pflegt POCKET KNIFE selbst; im Baum lassen sie sich nur auf- und zuklappen, nicht verschieben.
 
-**Wenn sich das AD ändert (ab 2.69.1):** Wird eine OU oder Gruppe im AD **verschoben oder umbenannt**, zieht ihre Sammlung beim nächsten Abgleich mit um. Zeitpläne, Scanprofile, Mandanten und Kacheln der Übersicht, die sie verwenden, gelten weiter für dieselben Computer. Gibt es eine OU im AD nicht mehr (oder enthält sie keine Computer mehr), verschwindet ihre Sammlung. Nur wenn eine gelöschte OU oder Gruppe noch irgendwo verwendet wird, steht sie im Ordner **Nicht mehr im AD** ganz unten in der AD-Struktur: Ein Klick darauf zeigt, wo sie verwendet wird, und **Ersetzen durch …** trägt dort überall die neue Sammlung ein – mit Vorschlag, wenn es eine mit gleichem Namen gibt. Danach ist sie weg, und wenn nichts mehr übrig ist, auch der Ordner.
+**Wenn sich das AD ändert (ab 2.69.1):** Der Baum zeigt genau die Struktur aus dem AD, ohne dass Sie etwas tun müssen. Wird eine OU oder Gruppe im AD **verschoben oder umbenannt**, zieht ihre Sammlung beim nächsten Abgleich mit um. Zeitpläne, Scanprofile, Mandanten und Kacheln der Übersicht, die sie verwenden, gelten weiter für dieselben Computer. Gibt es eine OU oder Gruppe im AD nicht mehr, verschwindet sie aus dem Baum und aus allen Auswahllisten. Bauten ein Zeitplan, ein Scanprofil oder eine eigene dynamische Sammlung noch darauf auf, tragen sie das gelbe Warnzeichen und treffen darüber keine Computer mehr.
 
-Wurden OUs schon **vor** dem Update auf 2.69.1 verschoben, kennt POCKET KNIFE den Zusammenhang noch nicht; diese alten OUs stehen nach dem ersten Abgleich in „Nicht mehr im AD“, sofern sie noch verwendet werden.
+OUs, die schon **vor** dem Update auf 2.69.1 verschoben wurden, ordnet der erste Abgleich anhand der täglichen Sicherungen zu: Dort steht noch, welche Computer in der alten OU waren.
 
 ## Etiketten drucken {#labels}
 

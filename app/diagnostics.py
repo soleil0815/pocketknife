@@ -615,7 +615,7 @@ def _stats(since, an):
             "ou": db.val("SELECT COUNT(*) FROM collections WHERE ad_kind='ou'", (), 0),
             "group": db.val("SELECT COUNT(*) FROM collections WHERE ad_kind='group'", (), 0),
             "without_guid": db.val("SELECT COUNT(*) FROM collections WHERE ad_kind IN ('ou', 'group') AND ad_guid IS NULL", (), 0),
-            "gone_but_used": db.val("SELECT COUNT(*) FROM collections c JOIN collections p ON p.id=c.parent_id AND p.ad_kind='gone'", (), 0)},
+            "gone_but_used": db.val("SELECT COUNT(*) FROM collections WHERE ad_gone=1", (), 0)},
         "dashboard": __import__("app.dashboard", fromlist=["summary"]).summary(),  # 2.69.0: customised overviews (counts only)
         "labels": {"prints": db.val("SELECT COUNT(*) FROM logs WHERE ts >= ? AND message LIKE 'Etiketten gedruckt:%'", (since,), 0),
                    "central_footer": bool(db.setting("label_footer")),  # 2.58.1: only whether one is set, never the text
@@ -666,12 +666,12 @@ def _warnmarks(since):
     except Exception as e:  # noqa: BLE001
         return {"error": type(e).__name__}
     reasons: dict = {}
-    for kind in ("scanner", "tool", "profile", "collection", "package"):
+    for kind in ("scanner", "tool", "profile", "schedule", "collection", "package"):
         for why in (m.get(kind) or {}).values():
             for w in why:
                 cat = next((k for k, pre in MARK_REASONS if w.startswith(pre) or (k == "column_missing" and pre in w)), "other")
                 reasons[f"{kind}:{cat}"] = reasons.get(f"{kind}:{cat}", 0) + 1
-    return {"per_kind": {k: len(m.get(k) or {}) for k in ("scanner", "tool", "profile", "collection", "package")},
+    return {"per_kind": {k: len(m.get(k) or {}) for k in ("scanner", "tool", "profile", "schedule", "collection", "package")},
             "reasons": reasons,
             "scanners_changed": db.val("SELECT COUNT(*) FROM custom_scanners WHERE updated_at IS NOT NULL", (), 0),
             "config_exports": db.val("SELECT COUNT(*) FROM logs WHERE ts >= ? AND message LIKE 'Konfiguration exportiert%'", (since,), 0),
