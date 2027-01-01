@@ -1424,13 +1424,14 @@ def sync_computers(user=None):
     keep = []
     disabled = {}  # GUID -> DN; disabled and not synced - but still in the AD, so not "disappeared"
     for e in found:
-        r = rule_for(e["dn"], rules)
+        dn = e["dn"]
+        r = rule_for(dn, rules)
         if not r or not r["include"]:
             continue
         if not sync_disabled and int(_attr(e, "userAccountControl", 0) or 0) & 2:
             g = _guid(e)
             if g:
-                disabled[g] = e["dn"]
+                disabled[g] = dn
             continue
         keep.append(e)
     seen, added, updated, new_ids = set(), 0, 0, []
